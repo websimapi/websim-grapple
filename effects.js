@@ -229,3 +229,133 @@ export class Explosion {
         this.mesh.geometry.attributes.size.needsUpdate = true;
     }
 }
+
+export class SpaceEnvironment {
+    constructor(scene) {
+        this.scene = scene;
+        this.asteroids = [];
+        this.chunkSize = 100;
+        this.lastChunkZ = -100; 
+        
+        this.initStars();
+    }
+
+    initStars() {
+        const count = 4000;
+        const geo = new THREE.BufferGeometry();
+        const pos = [];
+        
+        // Create a deep starfield
+        for(let i=0; i<count; i++) {
+            const r = 800 + Math.random() * 400; 
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            pos.push(
+                r * Math.sin(phi) * Math.cos(theta),
+                r * Math.sin(phi) * Math.sin(theta),
+                r * Math.cos(phi)
+            );
+        }
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        
+        const mat = new THREE.PointsMaterial({
+            color: 0xffffff,
+            size: 2.5,
+            sizeAttenuation: false,
+            fog: false // Stars remain bright
+        });
+        
+        this.stars = new THREE.Points(geo, mat);
+        this.stars.renderOrder = -1; 
+        this.scene.add(this.stars);
+    }
+
+    createAsteroid(zCenter) {
+        // Procedural Asteroid
+        const radius = 5 + Math.random() * 12;
+        const detail = 0; // Low poly
+        const geo = new THREE.DodecahedronGeometry(radius, detail);
+        
+        // Vertex displacement for rock shape
+        const posAttribute = geo.attributes.position;
+        const vector = new THREE.Vector3();
+        
+        for (let i = 0; i < posAttribute.count; i++) {
+            vector.fromBufferAttribute(posAttribute, i);
+            const noise = 0.7 + Math.random() * 0.6;
+            vector.multiplyScalar(noise);
+            posAttribute.setXYZ(i, vector.x, vector.y, vector.z);
+        }
+        geo.computeVertexNormals();
+
+        const mat = new THREE.MeshStandardMaterial({
+            color: 0x666666,
+            roughness: 0.9,
+            metalness: 0.2,
+            flatShading: true
+        });
+
+        const mesh = new THREE.Mesh(geo, mat);
+        
+        // Position Deep Below Track
+        const x = (Math.random() - 0.5) * 350; 
+        const y = -80 - Math.random() * 200; // Deep void layer
+        const z = zCenter + (Math.random() - 0.5) * this.chunkSize;
+        
+        mesh.position.set(x, y, z);
+        mesh.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI);
+        const s = 1 + Math.random();
+        mesh.scale.set(s, s, s);
+
+        return mesh;
+    }
+
+    generateChunk(z) {
+        const count = 5 + Math.floor(Math.random() * 5);
+        for(let i=0; i<count; i++) {
+            const ast = this.createAsteroid(z);
+            this.scene.add(ast);
+            this.asteroids.push(ast);
+        }
+    }
+
+    update(dt, cameraPos) {
+        // Infinite stars
+        this.stars.position.copy(cameraPos);
+
+        // Generate Asteroids ahead
+        const leadZ = cameraPos.z + 300;
+        while (this.lastChunkZ < leadZ) {
+            this.lastChunkZ += this.chunkSize;
+            this.generateChunk(this.lastChunkZ);
+        }
+
+        // Cleanup behind
+        const trailZ = cameraPos.z - 200;
+        for (let i = this.asteroids.length - 1; i >= 0; i--) {
+            if (this.asteroids[i].position.z < trailZ) {
+                const ast = this.asteroids[i];
+                this.scene.remove(ast);
+                ast.geometry.dispose();
+                ast.material.dispose();
+                this.asteroids.splice(i, 1);
+            }
+        }
+        
+        // Idle rotation
+        for(const ast of this.asteroids) {
+            ast.rotation.x += dt * 0.05;
+            ast.rotation.z += dt * 0.05;
+        }
+    }
+    
+    reset() {
+        for(const ast of this.asteroids) {
+            this.scene.remove(ast);
+            ast.geometry.dispose();
+            ast.material.dispose();
+        }
+        this.asteroids = [];
+        this.lastChunkZ = -100;
+    }
+}

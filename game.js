@@ -4,7 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { TrackManager } from './track.js';
 import { Car } from './car.js';
-import { Explosion } from './effects.js';
+import { Explosion, SpaceEnvironment } from './effects.js';
 
 export class Game {
     constructor() {
@@ -15,7 +15,7 @@ export class Game {
         this.finalScoreEl = document.getElementById('final-score');
 
         this.scene = new THREE.Scene();
-        this.scene.fog = new THREE.FogExp2(0x050505, 0.005);
+        this.scene.fog = new THREE.FogExp2(0x050505, 0.002);
 
         // Camera setup
         this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
@@ -131,6 +131,13 @@ export class Game {
         // Re-add lights
         this.addLights();
 
+        if (this.spaceEnvironment) {
+             this.spaceEnvironment.reset();
+             this.scene.add(this.spaceEnvironment.stars);
+        } else {
+             this.spaceEnvironment = new SpaceEnvironment(this.scene);
+        }
+
         this.trackManager = new TrackManager(this.scene);
         this.car = new Car(this.scene);
 
@@ -220,6 +227,10 @@ export class Game {
         requestAnimationFrame(() => this.loop());
 
         const dt = Math.min(this.clock.getDelta(), 0.1); // Cap dt
+
+        if (this.spaceEnvironment) {
+            this.spaceEnvironment.update(dt, this.camera.position);
+        }
 
         // Update Explosions
         for (let i = this.explosions.length - 1; i >= 0; i--) {
