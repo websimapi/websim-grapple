@@ -4,6 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { TrackManager } from './track.js';
 import { Car } from './car.js';
+import { Explosion } from './effects.js';
 
 export class Game {
     constructor() {
@@ -65,6 +66,7 @@ export class Game {
         this.isRunning = false;
         this.isCrashing = false;
         this.distanceTraveled = 0;
+        this.explosions = [];
 
         // Bindings
         document.getElementById('restart-btn').addEventListener('click', () => this.reset());
@@ -120,6 +122,8 @@ export class Game {
         while(this.scene.children.length > 0){ 
             this.scene.remove(this.scene.children[0]); 
         }
+        this.explosions = [];
+
         // Re-add lights
         this.addLights();
 
@@ -174,6 +178,13 @@ export class Game {
         this.gameOverScreen.classList.remove('hidden');
         this.finalScoreEl.innerText = `Distance: ${Math.floor(this.distanceTraveled)}m`;
         
+        // Spawn Explosion
+        const explosion = new Explosion(this.scene, this.car.position.clone());
+        this.explosions.push(explosion);
+        
+        // Hide car mesh as it exploded
+        this.car.mesh.visible = false;
+
         // Play explosion sound (repurposed skidSound)
         if (this.skidSound.buffer) {
             if (this.skidSound.isPlaying) this.skidSound.stop();
@@ -193,6 +204,15 @@ export class Game {
         requestAnimationFrame(() => this.loop());
 
         const dt = Math.min(this.clock.getDelta(), 0.1); // Cap dt
+
+        // Update Explosions
+        for (let i = this.explosions.length - 1; i >= 0; i--) {
+            const exp = this.explosions[i];
+            exp.update(dt);
+            if (!exp.alive) {
+                this.explosions.splice(i, 1);
+            }
+        }
 
         if (this.isRunning) {
             // Update Logic
