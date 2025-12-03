@@ -100,22 +100,26 @@ export class TrackManager {
 
             // Place post on the "inside" of the turn
             // Perpendicular vector
-            const perp = new THREE.Vector3(-this.currentDir.z, 0, this.currentDir.x); // Right vector
+            const perp = new THREE.Vector3(-this.currentDir.z, 0, this.currentDir.x); // Left vector relative to forward
 
-            // If turnDir is 1 (Left), post is on Left (-perp). 
-            // If turnDir is -1 (Right), post is on Right (+perp).
-            // NOTE: Coordinates in 3D: +X is Right. +Z is Down.
-
-            // Let's standardize: turnDir 1 = Turn Left (New dir is -X). Post is at (Corner - Radius).
-            // Actually, simplified: Post is at the CORNER of the L shape.
+            // If turnDir is 1 (Right/CCW rotation from South to East), post should be on Right.
+            // If turnDir is -1 (Left/CW rotation from South to West), post should be on Left.
+            // perp is Left. 
 
             const postPos = this.currentPos.clone();
-            // Offset post slightly so it's on the corner, not center of road end
-            // Fix: Invert turnDir effect on offset to place post on the INSIDE of the turn
-            // If turnDir=1 (Right Turn geometry), we want post on Right (Inside).
-            // perp is Left vector. So we want -perp.
-            const turnOffset = perp.clone().multiplyScalar(-turnDir * (this.width / 2 + 5)); 
-            postPos.add(turnOffset);
+            
+            // Calculate vector pointing to the "Inner Corner" (Apex)
+            // This requires moving laterally (Inside) and longitudinally (Backwards/Against Flow)
+            // to clear the intersection.
+            // Vector = (InsideDirection) + (BackwardsDirection)
+            // InsideDirection: -perp * turnDir (Right for 1, Left for -1)
+            // BackwardsDirection: -currentDir
+            const cornerVector = perp.clone().multiplyScalar(-turnDir).sub(this.currentDir).normalize();
+            
+            // Move post diagonally out from the corner center
+            // Road half-width is 6. Corner diagonal is approx 8.5.
+            // Place at 12 to be safely off the road ("move up some")
+            postPos.add(cornerVector.multiplyScalar(12));
 
             const post = new THREE.Mesh(this.postGeo, this.postMat);
             post.position.copy(postPos);
