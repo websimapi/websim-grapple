@@ -63,6 +63,7 @@ export class Game {
 
         // Game State
         this.isRunning = false;
+        this.isCrashing = false;
         this.distanceTraveled = 0;
 
         // Bindings
@@ -126,6 +127,7 @@ export class Game {
         this.car = new Car(this.scene);
 
         this.isRunning = true;
+        this.isCrashing = false;
         this.gameOverScreen.classList.add('hidden');
         this.distanceTraveled = 0;
         this.clock = new THREE.Clock();
@@ -135,11 +137,49 @@ export class Game {
 
     gameOver() {
         this.isRunning = false;
+        this.isCrashing = true;
+        
+        // Initial fall velocity: Preserve some forward speed, add downward force
+        this.fallVelocity = this.car.direction.clone().multiplyScalar(20);
+        this.fallVelocity.y = -10;
+
+        if (this.engineSound.isPlaying) this.engineSound.stop();
+    }
+
+    updateCrash(dt) {
+        // Gravity
+        this.fallVelocity.y -= 80 * dt; 
+        
+        // Apply velocity
+        this.car.position.add(this.fallVelocity.clone().multiplyScalar(dt));
+        this.car.mesh.position.copy(this.car.position);
+        
+        // Tumble rotation
+        this.car.mesh.rotation.x += 5 * dt;
+        this.car.mesh.rotation.z += 3 * dt;
+
+        // Camera follow
+        const targetCamPos = this.car.position.clone().add(new THREE.Vector3(0, 30, 20));
+        this.camera.position.lerp(targetCamPos, dt * 5);
+        this.camera.lookAt(this.car.position);
+
+        // Hit the "void floor"
+        if (this.car.position.y < -50) {
+            this.isCrashing = false;
+            this.showGameOverScreen();
+        }
+    }
+
+    showGameOverScreen() {
         this.gameOverScreen.classList.remove('hidden');
         this.finalScoreEl.innerText = `Distance: ${Math.floor(this.distanceTraveled)}m`;
-        if (this.engineSound.isPlaying) this.engineSound.stop();
-        // Play skid sound
-        if (this.skidSound.buffer) this.skidSound.play();
+        
+        // Play explosion sound (repurposed skidSound)
+        if (this.skidSound.buffer) {
+            if (this.skidSound.isPlaying) this.skidSound.stop();
+            this.skidSound.setVolume(1.0);
+            this.skidSound.play();
+        }
     }
 
     onWindowResize() {
@@ -186,6 +226,8 @@ export class Game {
             if(this.car.isGrappling && !this.grappleSound.isPlaying && this.grappleSound.buffer) {
                 this.grappleSound.play();
             }
+        } else if (this.isCrashing) {
+            this.updateCrash(dt);
         }
 
         this.composer.render();
