@@ -1,154 +1,221 @@
 import * as THREE from 'three';
 
-function createParticleTexture() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 64;
-    canvas.height = 64;
-    const ctx = canvas.getContext('2d');
-    
-    // Soft core glow
-    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-    grad.addColorStop(0.2, 'rgba(255, 200, 50, 1)');
-    grad.addColorStop(0.5, 'rgba(100, 0, 0, 0.5)');
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 64, 64);
-    
-    const texture = new THREE.CanvasTexture(canvas);
-    return texture;
-}
+const explosionVertexShader = `
+uniform float uTime;
+attribute float size;
+attribute float life;
+attribute vec3 color;
+varying vec3 vColor;
+varying float vLife;
 
-const particleTexture = createParticleTexture();
+void main() {
+    vColor = color;
+    vLife = life;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = size * (800.0 / -mvPosition.z);
+    gl_Position = projectionMatrix * mvPosition;
+}
+`;
+
+const explosionFragmentShader = `
+varying vec3 vColor;
+varying float vLife;
+
+void main() {
+    vec2 coord = gl_PointCoord - vec2(0.5);
+    float dist = length(coord);
+    if (dist > 0.5) discard;
+
+    // Soft glow particle shape
+    float strength = 1.0 - (dist * 2.0);
+    strength = pow(strength, 1.5);
+
+    // Additive glow for core
+    vec3 finalColor = vColor;
+    
+    // Nuclear flash white-out at high life
+    if (vLife > 0.7) {
+        float flash = smoothstep(0.7, 1.0, vLife);
+        finalColor = mix(finalColor, vec3(1.0, 1.0, 1.0), flash);
+    }
+    
+    // Alpha fade logic
+    float alpha = strength;
+    
+    // Fade out at end of life
+    alpha *= smoothstep(0.0, 0.2, vLife);
+
+    gl_FragColor = vec4(finalColor, alpha);
+}
+`;
 
 export class Explosion {
     constructor(scene, position) {
         this.scene = scene;
         this.particles = [];
-        this.count = 60;
+        this.count = 200; 
         this.alive = true;
         this.age = 0;
-        this.duration = 1.0;
+        this.duration = 3.0; // Lingering smoke
 
         const geometry = new THREE.BufferGeometry();
         const positions = [];
-        const colors = [];
         const sizes = [];
-
-        // Base orange color
-        const color = new THREE.Color(1.0, 0.5, 0.0);
-
+        const lifes = [];
+        const colors = [];
+        
+        // Initial Burst
         for (let i = 0; i < this.count; i++) {
             positions.push(position.x, position.y, position.z);
-
-            // Explosion Sphere Velocity
-            // Randomized spherical distribution
+            
+            // Physics init
             const theta = Math.random() * Math.PI * 2;
             const phi = Math.acos((Math.random() * 2) - 1);
-            const speed = 20 + Math.random() * 40;
+            
+            // Varied speeds for volumetric expansion
+            const speed = 10 + Math.random() * 60;
             
             const vx = speed * Math.sin(phi) * Math.cos(theta);
             const vy = speed * Math.sin(phi) * Math.sin(theta);
             const vz = speed * Math.cos(phi);
 
+            // Life variations
+            const life = 0.6 + Math.random() * 0.4;
+            lifes.push(life);
+            
+            sizes.push(20 + Math.random() * 50);
+
+            // Initial color (Bright Orange)
+            colors.push(1.0, 0.6, 0.1); 
+
             this.particles.push({
                 vx, vy, vz,
-                life: 0.5 + Math.random() * 0.5 
+                gravity: 10, // Smoke rises
+                drag: 0.94,
+                isSmoke: true
             });
-
-            colors.push(color.r, color.g, color.b);
-            sizes.push(10 + Math.random() * 20);
         }
 
-        // Add a central big flash
-        positions.push(position.x, position.y, position.z);
-        this.particles.push({ vx:0, vy:0, vz:0, life: 0.1, isFlash: true });
-        colors.push(1, 1, 1);
-        sizes.push(100);
+        // Shockwave Ring
+        for(let i=0; i<60; i++) {
+             positions.push(position.x, position.y + 1, position.z);
+             const angle = (i / 60) * Math.PI * 2;
+             const speed = 80;
+             this.particles.push({
+                 vx: Math.cos(angle) * speed,
+                 vy: 0,
+                 vz: Math.sin(angle) * speed,
+                 gravity: 0,
+                 drag: 0.96,
+                 isShockwave: true
+             });
+             lifes.push(0.5); // Short lived
+             sizes.push(40);
+             colors.push(1.0, 1.0, 0.8);
+        }
 
         geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
         geometry.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1));
+        geometry.setAttribute('life', new THREE.Float32BufferAttribute(lifes, 1));
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 
-        this.material = new THREE.PointsMaterial({
-            size: 1,
-            sizeAttenuation: true,
-            vertexColors: true,
-            map: particleTexture,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
+        this.material = new THREE.ShaderMaterial({
+            uniforms: {
+                uTime: { value: 0 }
+            },
+            vertexShader: explosionVertexShader,
+            fragmentShader: explosionFragmentShader,
             transparent: true,
-            opacity: 1
+            depthWrite: false,
+            // Normal blending allows for dark smoke against the sky
+            blending: THREE.NormalBlending 
         });
 
         this.mesh = new THREE.Points(geometry, this.material);
+        // Ensure bounds don't cull explosion early
+        this.mesh.frustumCulled = false; 
         this.scene.add(this.mesh);
+        
+        // Intense Flash Light
+        this.light = new THREE.PointLight(0xffaa00, 20, 100);
+        this.light.position.copy(position);
+        this.scene.add(this.light);
     }
 
     update(dt) {
         this.age += dt;
+        this.material.uniforms.uTime.value = this.age;
+
         if (this.age > this.duration) {
             this.alive = false;
             this.scene.remove(this.mesh);
+            this.scene.remove(this.light);
             this.mesh.geometry.dispose();
             this.material.dispose();
             return;
         }
 
         const positions = this.mesh.geometry.attributes.position.array;
+        const lifes = this.mesh.geometry.attributes.life.array;
         const colors = this.mesh.geometry.attributes.color.array;
         const sizes = this.mesh.geometry.attributes.size.array;
+
+        // Flash fade
+        this.light.intensity = Math.max(0, 20 * (1 - this.age * 3));
 
         for (let i = 0; i < this.particles.length; i++) {
             const i3 = i * 3;
             const p = this.particles[i];
+            
+            // Life decay
+            let decaySpeed = 1.0 / this.duration;
+            if (p.isShockwave) decaySpeed = 2.0; // Shockwave fades fast
+            
+            lifes[i] -= decaySpeed * dt;
+            if (lifes[i] < 0) lifes[i] = 0;
+            
+            const currentLife = lifes[i];
 
-            if (p.isFlash) {
-                sizes[i] += 300 * dt;
-                if (this.age > p.life) sizes[i] = 0;
-                continue;
-            }
-
-            // Move
+            // Movement
             positions[i3] += p.vx * dt;
-            positions[i3 + 1] += p.vy * dt;
-            positions[i3 + 2] += p.vz * dt;
+            positions[i3+1] += p.vy * dt;
+            positions[i3+2] += p.vz * dt;
 
-            // Drag & Gravity
-            p.vx *= 0.9;
-            p.vy *= 0.9;
-            p.vz *= 0.9;
-            p.vy += 5 * dt; // Smoke rises
+            // Physics
+            p.vx *= p.drag;
+            p.vy *= p.drag;
+            p.vz *= p.drag;
+            p.vy += p.gravity * dt;
 
-            // Color transition: White/Yellow -> Orange -> Red -> Dark
-            const lifeRatio = this.age / this.duration; // 0 to 1
-            
-            let r=1, g=1, b=1;
-            
-            if (lifeRatio < 0.2) {
-                // White to Yellow
-                g = 1;
-                b = 1 - (lifeRatio / 0.2); 
-            } else if (lifeRatio < 0.5) {
-                // Yellow to Red
-                g = 1 - ((lifeRatio - 0.2) / 0.3);
-                b = 0;
+            // Color & Size Logic
+            if (p.isShockwave) {
+                sizes[i] += 100 * dt; // Expand rapid
+                colors[i3] = 1.0; colors[i3+1] = 0.9; colors[i3+2] = 0.5; // Keep yellowish
             } else {
-                // Red to Dark
-                r = 1 - ((lifeRatio - 0.5) / 0.5);
-                g = 0;
-                b = 0;
+                // Fire/Smoke
+                sizes[i] += 15 * dt; // Expand cloud
+
+                if (currentLife > 0.5) {
+                    // Fire phase: Yellow -> Red
+                    // Map 0.5-1.0 to Red-Yellow
+                    const t = THREE.MathUtils.mapLinear(currentLife, 0.5, 1.0, 0.0, 1.0);
+                    colors[i3] = 1.0; 
+                    colors[i3+1] = t; 
+                    colors[i3+2] = 0.0;
+                } else {
+                    // Smoke phase: Red -> Dark Grey
+                    // Map 0.0-0.5 to Grey-Red
+                    const t = THREE.MathUtils.mapLinear(currentLife, 0.0, 0.5, 0.0, 1.0);
+                    const greyVal = 0.1;
+                    colors[i3] = greyVal + t * (1.0 - greyVal);
+                    colors[i3+1] = greyVal + t * (0.0 - greyVal); // Red component goes to 0
+                    colors[i3+2] = greyVal;
+                }
             }
-
-            colors[i3] = r;
-            colors[i3+1] = g;
-            colors[i3+2] = b;
-
-            sizes[i] *= 0.95; // Shrink over time
         }
 
         this.mesh.geometry.attributes.position.needsUpdate = true;
+        this.mesh.geometry.attributes.life.needsUpdate = true;
         this.mesh.geometry.attributes.color.needsUpdate = true;
         this.mesh.geometry.attributes.size.needsUpdate = true;
     }
