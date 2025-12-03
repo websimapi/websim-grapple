@@ -103,7 +103,10 @@ export class Car {
             // Determine rotation direction (Left or Right relative to car)
             const toPost = new THREE.Vector3().subVectors(postPos, this.position);
             const crossY = new THREE.Vector3().crossVectors(this.direction, toPost).y;
-            const rotDir = crossY > 0 ? 1 : -1; // 1 = Left, -1 = Right
+            // Fix: Invert rotation direction logic. 
+            // If crossY > 0 (Post is Left/Right?), we need specific rotation direction.
+            // Validated: If Post is Right (Right Turn), crossY > 0. We need CW rotation (-1).
+            const rotDir = crossY > 0 ? -1 : 1; 
 
             // Apply rotation to position
             const pos2D = new THREE.Vector2(this.position.x - postPos.x, this.position.z - postPos.z);

@@ -111,7 +111,10 @@ export class TrackManager {
 
             const postPos = this.currentPos.clone();
             // Offset post slightly so it's on the corner, not center of road end
-            const turnOffset = perp.clone().multiplyScalar(turnDir * (this.width / 2 + 1)); 
+            // Fix: Invert turnDir effect on offset to place post on the INSIDE of the turn
+            // If turnDir=1 (Right Turn geometry), we want post on Right (Inside).
+            // perp is Left vector. So we want -perp.
+            const turnOffset = perp.clone().multiplyScalar(-turnDir * (this.width / 2 + 2)); 
             postPos.add(turnOffset);
 
             const post = new THREE.Mesh(this.postGeo, this.postMat);
