@@ -22,11 +22,15 @@ export class TrackManager {
             color: 0x888888
         });
 
-        this.postGeo = new THREE.CylinderGeometry(0.5, 0.5, 4, 16);
+        const postTexture = loader.load('./post_texture.png');
+        this.postGeo = new THREE.CylinderGeometry(0.8, 0.8, 6, 16);
         this.postMat = new THREE.MeshStandardMaterial({ 
-            color: 0xffaa00, 
+            map: postTexture,
+            color: 0xffffff, 
             emissive: 0xff4400,
-            emissiveIntensity: 2
+            emissiveIntensity: 1.5,
+            metalness: 0.8,
+            roughness: 0.2
         });
 
         // Initial generation state
@@ -76,6 +80,24 @@ export class TrackManager {
 
         // If it's a turn, we need a post and to rotate direction for NEXT segment
         if (type === 'turn') {
+            // Create a corner patch to fill the gap
+            const cornerGeo = new THREE.PlaneGeometry(this.width, this.width);
+            const cornerMesh = new THREE.Mesh(cornerGeo, this.roadMat);
+            cornerMesh.rotation.x = -Math.PI / 2;
+            cornerMesh.position.copy(this.currentPos);
+            cornerMesh.position.y = 0.05; // Slightly raised to prevent z-fighting
+            this.scene.add(cornerMesh);
+
+            this.segments.push({
+                type: 'corner',
+                mesh: cornerMesh,
+                start: this.currentPos.clone(),
+                dir: this.currentDir.clone(),
+                length: this.width,
+                width: this.width,
+                angle: seg.angle // Match alignment of incoming road
+            });
+
             // Place post on the "inside" of the turn
             // Perpendicular vector
             const perp = new THREE.Vector3(-this.currentDir.z, 0, this.currentDir.x); // Right vector
@@ -131,7 +153,7 @@ export class TrackManager {
             // The logic here is tricky. A "turn" in this logic is actually a junction point.
             // The segment added is the road LEADING to the turn.
             // Then we rotate.
-            this.addSegment('turn', 10, turnDir, angle);
+            this.addSegment('turn', 30, turnDir, angle);
         }
     }
 
