@@ -42,8 +42,21 @@ export class Game {
         this.input = { mouseDown: false };
         window.addEventListener('mousedown', () => this.input.mouseDown = true);
         window.addEventListener('mouseup', () => this.input.mouseDown = false);
-        window.addEventListener('touchstart', (e) => { e.preventDefault(); this.input.mouseDown = true; }, {passive: false});
-        window.addEventListener('touchend', (e) => { e.preventDefault(); this.input.mouseDown = false; });
+        window.addEventListener('touchstart', (e) => { 
+            // Only capture touches on the game canvas/container so UI buttons still work
+            const target = e.target;
+            if (target === this.renderer.domElement || target.closest('#game-container')) {
+                e.preventDefault(); 
+                this.input.mouseDown = true; 
+            }
+        }, {passive: false});
+        window.addEventListener('touchend', (e) => { 
+            const target = e.target;
+            if (target === this.renderer.domElement || target.closest('#game-container')) {
+                e.preventDefault(); 
+                this.input.mouseDown = false; 
+            }
+        }, {passive: false});
 
         // Resize
         window.addEventListener('resize', () => this.onWindowResize());
