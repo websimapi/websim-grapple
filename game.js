@@ -156,20 +156,25 @@ export class Game {
     }
 
     updateCrash(dt) {
-        // Gravity
-        this.fallVelocity.y -= 80 * dt; 
-        
-        // Apply velocity
-        this.car.position.add(this.fallVelocity.clone().multiplyScalar(dt));
-        this.car.mesh.position.copy(this.car.position);
-        
-        // Tumble rotation
-        this.car.mesh.rotation.x += 5 * dt;
-        this.car.mesh.rotation.z += 3 * dt;
+        if (!this.explosionTriggered) {
+            // Gravity
+            this.fallVelocity.y -= 80 * dt; 
+            
+            // Apply velocity
+            this.car.position.add(this.fallVelocity.clone().multiplyScalar(dt));
+            this.car.mesh.position.copy(this.car.position);
+            
+            // Tumble rotation
+            this.car.mesh.rotation.x += 5 * dt;
+            this.car.mesh.rotation.z += 3 * dt;
+        }
 
         // Camera follow
         const targetCamPos = this.car.position.clone().add(new THREE.Vector3(0, 30, 20));
-        this.camera.position.lerp(targetCamPos, dt * 5);
+        
+        // Slower camera follow during explosion for cinematic effect
+        const lerpSpeed = this.explosionTriggered ? dt * 2 : dt * 5;
+        this.camera.position.lerp(targetCamPos, lerpSpeed);
         this.camera.lookAt(this.car.position);
 
         // Hit the "void floor"
@@ -194,7 +199,7 @@ export class Game {
             setTimeout(() => {
                 this.showGameOverScreen();
                 this.isCrashing = false;
-            }, 700);
+            }, 2500);
         }
     }
 

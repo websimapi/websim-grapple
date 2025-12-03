@@ -73,7 +73,7 @@ export class Explosion {
             const phi = Math.acos((Math.random() * 2) - 1);
             
             // Varied speeds for volumetric expansion
-            const speed = 10 + Math.random() * 60;
+            const speed = 30 + Math.random() * 100;
             
             const vx = speed * Math.sin(phi) * Math.cos(theta);
             const vy = speed * Math.sin(phi) * Math.sin(theta);
@@ -91,7 +91,7 @@ export class Explosion {
             this.particles.push({
                 vx, vy, vz,
                 gravity: 10, // Smoke rises
-                drag: 0.94,
+                drag: 0.96,
                 isSmoke: true
             });
         }
@@ -100,7 +100,7 @@ export class Explosion {
         for(let i=0; i<60; i++) {
              positions.push(position.x, position.y + 1, position.z);
              const angle = (i / 60) * Math.PI * 2;
-             const speed = 80;
+             const speed = 120;
              this.particles.push({
                  vx: Math.cos(angle) * speed,
                  vy: 0,
