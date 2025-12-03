@@ -12,7 +12,8 @@ void main() {
     vColor = color;
     vLife = life;
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-    gl_PointSize = size * (800.0 / -mvPosition.z);
+    // Adjusted scaling factor for better sizing across devices
+    gl_PointSize = size * (1000.0 / -mvPosition.z);
     gl_Position = projectionMatrix * mvPosition;
 }
 `;
@@ -21,29 +22,35 @@ const explosionFragmentShader = `
 varying vec3 vColor;
 varying float vLife;
 
+float rand(vec2 co){
+    return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);
+}
+
 void main() {
     vec2 coord = gl_PointCoord - vec2(0.5);
     float dist = length(coord);
     if (dist > 0.5) discard;
 
-    // Soft glow particle shape
+    // More complex falloff for dispersed look
     float strength = 1.0 - (dist * 2.0);
-    strength = pow(strength, 1.5);
+    strength = pow(strength, 2.0); // Sharper falloff
 
-    // Additive glow for core
+    // Simple noise to break up the perfect circle shape of particles
+    float noise = rand(gl_PointCoord + vLife);
+    strength *= (0.8 + 0.2 * noise);
+
     vec3 finalColor = vColor;
     
     // Nuclear flash white-out at high life
-    if (vLife > 0.7) {
-        float flash = smoothstep(0.7, 1.0, vLife);
+    if (vLife > 0.8) {
+        float flash = smoothstep(0.8, 1.0, vLife);
         finalColor = mix(finalColor, vec3(1.0, 1.0, 1.0), flash);
     }
     
-    // Alpha fade logic
     float alpha = strength;
     
-    // Fade out at end of life
-    alpha *= smoothstep(0.0, 0.2, vLife);
+    // Faster fade out
+    alpha *= smoothstep(0.0, 0.4, vLife);
 
     gl_FragColor = vec4(finalColor, alpha);
 }
@@ -53,10 +60,10 @@ export class Explosion {
     constructor(scene, position) {
         this.scene = scene;
         this.particles = [];
-        this.count = 100; 
+        this.count = 200; // Increased count for detail
         this.alive = true;
         this.age = 0;
-        this.duration = 2.0; // Slightly shorter duration for snappier feel
+        this.duration = 1.5; // Quicker explosion
 
         const geometry = new THREE.BufferGeometry();
         const positions = [];
@@ -72,46 +79,48 @@ export class Explosion {
             const theta = Math.random() * Math.PI * 2;
             const phi = Math.acos((Math.random() * 2) - 1);
             
-            // Varied speeds for volumetric expansion
-            const speed = 10 + Math.random() * 40;
+            // Reduced speed for tighter explosion (approx 2x car size max spread)
+            const speed = 2 + Math.random() * 15;
             
             const vx = speed * Math.sin(phi) * Math.cos(theta);
             const vy = speed * Math.sin(phi) * Math.sin(theta);
             const vz = speed * Math.cos(phi);
 
             // Life variations
-            const life = 0.6 + Math.random() * 0.4;
+            const life = 0.5 + Math.random() * 0.5;
             lifes.push(life);
             
-            sizes.push(10 + Math.random() * 30);
+            // Much smaller particles relative to car (width 1.8)
+            // Previous was 10-40, now 0.5 - 3.0
+            sizes.push(0.5 + Math.random() * 2.5);
 
             // Initial color (Bright Orange)
             colors.push(1.0, 0.6, 0.1); 
 
             this.particles.push({
                 vx, vy, vz,
-                gravity: 5, // Slower rise
-                drag: 0.92, // More drag to contain it
+                gravity: 2, // Less gravity for smoke suspension
+                drag: 0.95, // High drag to stop expansion quickly
                 isSmoke: true
             });
         }
 
-        // Shockwave Ring
-        for(let i=0; i<30; i++) {
-             positions.push(position.x, position.y + 1, position.z);
-             const angle = (i / 30) * Math.PI * 2;
-             const speed = 50;
+        // Shockwave Ring - Smaller and tighter
+        for(let i=0; i<20; i++) {
+             positions.push(position.x, position.y + 0.5, position.z);
+             const angle = (i / 20) * Math.PI * 2;
+             const speed = 25; // Slower shockwave
              this.particles.push({
                  vx: Math.cos(angle) * speed,
                  vy: 0,
                  vz: Math.sin(angle) * speed,
                  gravity: 0,
-                 drag: 0.92,
+                 drag: 0.9,
                  isShockwave: true
              });
-             lifes.push(0.5); // Short lived
-             sizes.push(20);
-             colors.push(1.0, 1.0, 0.8);
+             lifes.push(0.4); 
+             sizes.push(2.0); // Smaller shockwave particles
+             colors.push(1.0, 0.9, 0.6);
         }
 
         geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -136,8 +145,8 @@ export class Explosion {
         this.mesh.frustumCulled = false; 
         this.scene.add(this.mesh);
         
-        // Intense Flash Light
-        this.light = new THREE.PointLight(0xffaa00, 10, 50);
+        // Intense Flash Light - Reduced range
+        this.light = new THREE.PointLight(0xffaa00, 5, 20);
         this.light.position.copy(position);
         this.scene.add(this.light);
     }
@@ -189,11 +198,11 @@ export class Explosion {
 
             // Color & Size Logic
             if (p.isShockwave) {
-                sizes[i] += 40 * dt; // Expand rapid
-                colors[i3] = 1.0; colors[i3+1] = 0.9; colors[i3+2] = 0.5; // Keep yellowish
+                sizes[i] += 15 * dt; // Slower expansion
+                colors[i3] = 1.0; colors[i3+1] = 0.9; colors[i3+2] = 0.5; 
             } else {
                 // Fire/Smoke
-                sizes[i] += 8 * dt; // Expand cloud
+                sizes[i] += 2 * dt; // Slow smoke growth
 
                 if (currentLife > 0.5) {
                     // Fire phase: Yellow -> Red
