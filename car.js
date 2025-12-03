@@ -20,24 +20,75 @@ export class Car {
         // Visuals
         this.createDetailedMesh();
         
-        // Grapple Hook Mesh
-        const hookGeo = new THREE.ConeGeometry(0.2, 0.6, 8);
-        hookGeo.rotateX(-Math.PI / 2); // Point forward
-        this.hookMesh = new THREE.Mesh(hookGeo, new THREE.MeshStandardMaterial({ 
+        // --- GRAPPLE VISUALS ---
+        
+        // 1. Detailed Hook Mesh
+        this.hookMesh = new THREE.Group();
+        
+        // Shaft
+        const shaftGeo = new THREE.CylinderGeometry(0.15, 0.15, 1.0, 8);
+        shaftGeo.rotateX(-Math.PI / 2); // Align with Z
+        const shaftMat = new THREE.MeshStandardMaterial({ 
+            color: 0x222222, 
+            metalness: 0.9, 
+            roughness: 0.1 
+        });
+        const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+        this.hookMesh.add(shaft);
+
+        // Claws
+        const clawMat = new THREE.MeshStandardMaterial({ 
             color: 0x00ffff, 
-            emissive: 0x008888,
-            metalness: 0.8,
-            roughness: 0.2
-        }));
+            emissive: 0x004444,
+            metalness: 0.8, 
+            roughness: 0.2 
+        });
+        
+        // Create 3 Claws
+        for(let i=0; i<3; i++) {
+            const pivot = new THREE.Group();
+            pivot.rotation.z = (i / 3) * Math.PI * 2;
+            
+            const clawGeo = new THREE.BoxGeometry(0.12, 0.6, 0.12);
+            // Bend/Angle the claw
+            clawGeo.translate(0, 0.3, 0); // Pivot at base
+            
+            const claw = new THREE.Mesh(clawGeo, clawMat);
+            claw.rotation.x = Math.PI / 3; // Open angle
+            claw.position.z = 0.2; // Offset from shaft center
+            
+            pivot.add(claw);
+            this.hookMesh.add(pivot);
+        }
+        
+        // Glowing Core / Magnet
+        const coreGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.3, 16);
+        coreGeo.rotateX(-Math.PI / 2);
+        const coreMat = new THREE.MeshBasicMaterial({ color: 0x00ffff });
+        const core = new THREE.Mesh(coreGeo, coreMat);
+        this.hookMesh.add(core);
+
         this.scene.add(this.hookMesh);
         this.hookMesh.visible = false;
 
-        // Grapple Line
-        const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-        const lineMat = new THREE.LineBasicMaterial({ color: 0x00ffff, linewidth: 2 });
-        this.grappleLine = new THREE.Line(lineGeo, lineMat);
-        this.grappleLine.visible = false;
-        this.scene.add(this.grappleLine);
+        // 2. Thick Grapple Rope (Tube/Cylinder)
+        // Geometry designed to be scaled along Z axis
+        const ropeGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 8);
+        ropeGeo.translate(0, 0.5, 0); // Pivot at bottom
+        ropeGeo.rotateX(-Math.PI / 2); // Align Y to Z
+        
+        const ropeMat = new THREE.MeshStandardMaterial({ 
+            color: 0x00ffff,
+            emissive: 0x00aaaa,
+            emissiveIntensity: 1.0,
+            roughness: 0.4,
+            metalness: 0.5
+        });
+
+        this.grappleRope = new THREE.Mesh(ropeGeo, ropeMat);
+        this.grappleRope.frustumCulled = false; // Important: prevent disappearing when stretching
+        this.grappleRope.visible = false;
+        this.scene.add(this.grappleRope);
 
         // Drift particles (Basic)
         this.smokeParticles = [];
@@ -174,7 +225,7 @@ export class Car {
     hide() {
         this.mesh.visible = false;
         this.hookMesh.visible = false;
-        this.grappleLine.visible = false;
+        this.grappleRope.visible = false;
     }
 
     update(dt, input, trackManager) {
@@ -184,7 +235,7 @@ export class Car {
         // Input Handling
         if (input.mouseDown) {
             // Attempt to fire if IDLE and valid target
-            if (this.grappleState === 'IDLE' && grappleInfo.post && grappleInfo.distance < 40) {
+            if (this.grappleState === 'IDLE' && grappleInfo.post && grappleInfo.distance < 45) { // Increased range slightly
                 this.fireGrapple(grappleInfo.post);
             }
         } else {
@@ -196,6 +247,9 @@ export class Car {
 
         // State Machine Logic
         this.updateGrapplePhysics(dt);
+
+        // Banking Logic (Roll)
+        let targetRoll = 0;
 
         // 2. Car Movement
         if (this.grappleState === 'ATTACHED' && this.grappleTarget) {
@@ -221,6 +275,11 @@ export class Car {
             const crossY = new THREE.Vector3().crossVectors(this.direction, toPost).y;
             const rotDir = crossY > 0 ? -1 : 1; 
 
+            // Calculate Bank Angle based on turn
+            // rotDir: 1 = Left Turn (Post is Left), -1 = Right Turn
+            // Bank into turn: Left Turn -> Roll Left (+Z in this coord system if Z is Forward? No check update logic below)
+            targetRoll = rotDir * 0.35; // ~20 degrees bank
+
             // Apply rotation to position
             const pos2D = new THREE.Vector2(this.position.x - postPos.x, this.position.z - postPos.z);
             pos2D.rotateAround(new THREE.Vector2(0,0), rotDir * angleChange);
@@ -232,7 +291,7 @@ export class Car {
             this.direction.copy(tangent).normalize();
             
             // Increase speed slightly during drift
-            this.speed = Math.min(this.speed + 10 * dt, 50);
+            this.speed = Math.min(this.speed + 15 * dt, 55);
 
         } else {
             // Linear Motion
@@ -241,14 +300,21 @@ export class Car {
 
             const moveStep = this.direction.clone().multiplyScalar(this.speed * dt);
             this.position.add(moveStep);
+            
+            targetRoll = 0; // Level out
         }
 
         // Apply Position
         this.mesh.position.copy(this.position);
         
-        // Rotate Mesh to face direction
+        // Rotate Mesh to face direction (Yaw)
         const angle = Math.atan2(this.direction.x, this.direction.z);
         this.mesh.rotation.y = angle;
+
+        // Apply Banking (Roll)
+        // Smoothly interpolate current roll to target
+        const currentRoll = this.mesh.rotation.z;
+        this.mesh.rotation.z = THREE.MathUtils.lerp(currentRoll, targetRoll, dt * 8);
     }
 
     fireGrapple(target) {
@@ -256,7 +322,7 @@ export class Car {
         this.grappleTarget = target;
         this.hookPosition.copy(this.position); // Start at car
         this.hookMesh.visible = true;
-        this.grappleLine.visible = true;
+        this.grappleRope.visible = true;
     }
 
     releaseGrapple() {
@@ -270,7 +336,7 @@ export class Car {
     }
 
     updateGrapplePhysics(dt) {
-        const hookSpeed = 150; // Speed of hook travel
+        const hookSpeed = 200; // Speed of hook travel
 
         if (this.grappleState === 'FIRING') {
             const targetPos = this.grappleTarget.position;
@@ -302,7 +368,7 @@ export class Car {
                 // Reached car
                 this.grappleState = 'IDLE';
                 this.hookMesh.visible = false;
-                this.grappleLine.visible = false;
+                this.grappleRope.visible = false;
             } else {
                 // Move towards car
                 const dir = new THREE.Vector3().subVectors(targetPos, this.hookPosition).normalize();
@@ -312,20 +378,26 @@ export class Car {
 
         // Update Visuals
         if (this.grappleState !== 'IDLE') {
-            // Update Line
-            const positions = this.grappleLine.geometry.attributes.position.array;
-            positions[0] = this.position.x;
-            positions[1] = this.position.y + 0.5; // Offset from center of car
-            positions[2] = this.position.z;
-            positions[3] = this.hookPosition.x;
-            positions[4] = this.hookPosition.y;
-            positions[5] = this.hookPosition.z;
-            this.grappleLine.geometry.attributes.position.needsUpdate = true;
+            // Update Rope Transform
+            // We want the rope to start at the car's roof/grapple point and end at the hook
+            
+            const startPos = this.position.clone();
+            startPos.y += 0.8; // Car roof height
+            
+            const endPos = this.hookPosition.clone();
+            const dist = startPos.distanceTo(endPos);
+            
+            // 1. Position at start
+            this.grappleRope.position.copy(startPos);
+            // 2. Look at end
+            this.grappleRope.lookAt(endPos);
+            // 3. Scale Z to match distance (since geo is rotated to Z)
+            this.grappleRope.scale.set(1, 1, dist);
 
             // Update Hook Mesh orientation
             this.hookMesh.position.copy(this.hookPosition);
             
-            // Orient hook to face away from car (tension) or towards travel direction
+            // Orient hook
             if (this.grappleState === 'FIRING') {
                 this.hookMesh.lookAt(this.grappleTarget.position);
             } else if (this.grappleState === 'RETRACTING') {
