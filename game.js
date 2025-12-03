@@ -136,9 +136,23 @@ export class Game {
         }
         this.explosions = [];
 
+        // Cleanup previous replay video
+        const video = document.getElementById('replay-video');
+        if (video) {
+            video.pause();
+            video.currentTime = 0;
+            if (video.src && video.src.startsWith('blob:')) {
+                URL.revokeObjectURL(video.src);
+            }
+            video.removeAttribute('src');
+            video.load();
+        }
+
         // Stop any previous recording just in case
         if (this.replayRecorder && this.replayRecorder.isRecording) {
-            this.replayRecorder.stop();
+            this.replayRecorder.stop().then(url => {
+                if (url) URL.revokeObjectURL(url);
+            });
         }
 
         // Re-add lights
@@ -253,9 +267,15 @@ export class Game {
         if (this.replayRecorder) {
             const url = await this.replayRecorder.stop();
             if (url) {
-                const video = document.getElementById('replay-video');
-                video.src = url;
-                video.play().catch(e => console.log('Replay autoplay blocked:', e));
+                // Check if the game over screen is still active before playing
+                // (Prevents video from starting if user clicked retry during processing)
+                if (!this.gameOverScreen.classList.contains('hidden')) {
+                    const video = document.getElementById('replay-video');
+                    video.src = url;
+                    video.play().catch(e => console.log('Replay autoplay blocked:', e));
+                } else {
+                    URL.revokeObjectURL(url);
+                }
             }
         }
     }
