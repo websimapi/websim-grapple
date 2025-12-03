@@ -73,6 +73,9 @@ export class Game {
 
         // Audio
         this.setupAudio();
+
+        // Explosion / crash state
+        this.explosionTriggered = false;
     }
 
     addLights() {
@@ -132,6 +135,7 @@ export class Game {
 
         this.isRunning = true;
         this.isCrashing = false;
+        this.explosionTriggered = false;
         this.gameOverScreen.classList.add('hidden');
         this.distanceTraveled = 0;
         this.clock = new THREE.Clock();
@@ -142,6 +146,7 @@ export class Game {
     gameOver() {
         this.isRunning = false;
         this.isCrashing = true;
+        this.explosionTriggered = false;
         
         // Initial fall velocity: Preserve some forward speed, add downward force
         this.fallVelocity = this.car.direction.clone().multiplyScalar(20);
@@ -168,29 +173,34 @@ export class Game {
         this.camera.lookAt(this.car.position);
 
         // Hit the "void floor"
-        if (this.car.position.y < -50) {
-            this.isCrashing = false;
-            this.showGameOverScreen();
+        if (this.car.position.y < -50 && !this.explosionTriggered) {
+            this.explosionTriggered = true;
+
+            // Spawn Explosion at current car position
+            const explosion = new Explosion(this.scene, this.car.position.clone());
+            this.explosions.push(explosion);
+            
+            // Hide car mesh as it exploded
+            this.car.mesh.visible = false;
+
+            // Play explosion sound (repurposed skidSound)
+            if (this.skidSound.buffer) {
+                if (this.skidSound.isPlaying) this.skidSound.stop();
+                this.skidSound.setVolume(1.0);
+                this.skidSound.play();
+            }
+
+            // Delay showing game over overlay so explosion is visible
+            setTimeout(() => {
+                this.showGameOverScreen();
+                this.isCrashing = false;
+            }, 700);
         }
     }
 
     showGameOverScreen() {
         this.gameOverScreen.classList.remove('hidden');
         this.finalScoreEl.innerText = `Distance: ${Math.floor(this.distanceTraveled)}m`;
-        
-        // Spawn Explosion
-        const explosion = new Explosion(this.scene, this.car.position.clone());
-        this.explosions.push(explosion);
-        
-        // Hide car mesh as it exploded
-        this.car.mesh.visible = false;
-
-        // Play explosion sound (repurposed skidSound)
-        if (this.skidSound.buffer) {
-            if (this.skidSound.isPlaying) this.skidSound.stop();
-            this.skidSound.setVolume(1.0);
-            this.skidSound.play();
-        }
     }
 
     onWindowResize() {
