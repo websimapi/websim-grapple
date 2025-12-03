@@ -14,6 +14,9 @@ export class Game {
         this.grappleScoreEl = document.getElementById('grapple-display');
         this.gameOverScreen = document.getElementById('game-over-screen');
         this.finalScoreEl = document.getElementById('final-score');
+        // Cache replay video element and URL for cleanup
+        this.replayVideo = document.getElementById('replay-video');
+        this.replayUrl = null;
 
         this.scene = new THREE.Scene();
         this.scene.fog = new THREE.FogExp2(0x050505, 0.002);
@@ -141,6 +144,17 @@ export class Game {
             this.replayRecorder.stop();
         }
 
+        // Stop and clear any existing replay video
+        if (this.replayVideo) {
+            this.replayVideo.pause();
+            this.replayVideo.removeAttribute('src');
+            this.replayVideo.load();
+        }
+        if (this.replayUrl) {
+            URL.revokeObjectURL(this.replayUrl);
+            this.replayUrl = null;
+        }
+
         // Re-add lights
         this.addLights();
 
@@ -258,9 +272,17 @@ export class Game {
         if (this.replayRecorder) {
             const url = await this.replayRecorder.stop();
             if (url) {
-                const video = document.getElementById('replay-video');
-                video.src = url;
-                video.play().catch(e => console.log('Replay autoplay blocked:', e));
+                // Revoke previous URL if any
+                if (this.replayUrl) {
+                    URL.revokeObjectURL(this.replayUrl);
+                }
+                this.replayUrl = url;
+
+                const video = this.replayVideo || document.getElementById('replay-video');
+                if (video) {
+                    video.src = this.replayUrl;
+                    video.play().catch(e => console.log('Replay autoplay blocked:', e));
+                }
             }
         }
     }
