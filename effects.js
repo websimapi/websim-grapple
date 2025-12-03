@@ -53,10 +53,10 @@ export class Explosion {
     constructor(scene, position) {
         this.scene = scene;
         this.particles = [];
-        this.count = 200; 
+        this.count = 100; 
         this.alive = true;
         this.age = 0;
-        this.duration = 3.0; // Lingering smoke
+        this.duration = 2.0; // Slightly shorter duration for snappier feel
 
         const geometry = new THREE.BufferGeometry();
         const positions = [];
@@ -73,7 +73,7 @@ export class Explosion {
             const phi = Math.acos((Math.random() * 2) - 1);
             
             // Varied speeds for volumetric expansion
-            const speed = 30 + Math.random() * 100;
+            const speed = 10 + Math.random() * 40;
             
             const vx = speed * Math.sin(phi) * Math.cos(theta);
             const vy = speed * Math.sin(phi) * Math.sin(theta);
@@ -83,34 +83,34 @@ export class Explosion {
             const life = 0.6 + Math.random() * 0.4;
             lifes.push(life);
             
-            sizes.push(20 + Math.random() * 50);
+            sizes.push(10 + Math.random() * 30);
 
             // Initial color (Bright Orange)
             colors.push(1.0, 0.6, 0.1); 
 
             this.particles.push({
                 vx, vy, vz,
-                gravity: 10, // Smoke rises
-                drag: 0.96,
+                gravity: 5, // Slower rise
+                drag: 0.92, // More drag to contain it
                 isSmoke: true
             });
         }
 
         // Shockwave Ring
-        for(let i=0; i<60; i++) {
+        for(let i=0; i<30; i++) {
              positions.push(position.x, position.y + 1, position.z);
-             const angle = (i / 60) * Math.PI * 2;
-             const speed = 120;
+             const angle = (i / 30) * Math.PI * 2;
+             const speed = 50;
              this.particles.push({
                  vx: Math.cos(angle) * speed,
                  vy: 0,
                  vz: Math.sin(angle) * speed,
                  gravity: 0,
-                 drag: 0.96,
+                 drag: 0.92,
                  isShockwave: true
              });
              lifes.push(0.5); // Short lived
-             sizes.push(40);
+             sizes.push(20);
              colors.push(1.0, 1.0, 0.8);
         }
 
@@ -137,7 +137,7 @@ export class Explosion {
         this.scene.add(this.mesh);
         
         // Intense Flash Light
-        this.light = new THREE.PointLight(0xffaa00, 20, 100);
+        this.light = new THREE.PointLight(0xffaa00, 10, 50);
         this.light.position.copy(position);
         this.scene.add(this.light);
     }
@@ -161,7 +161,7 @@ export class Explosion {
         const sizes = this.mesh.geometry.attributes.size.array;
 
         // Flash fade
-        this.light.intensity = Math.max(0, 20 * (1 - this.age * 3));
+        this.light.intensity = Math.max(0, 10 * (1 - this.age * 5));
 
         for (let i = 0; i < this.particles.length; i++) {
             const i3 = i * 3;
@@ -189,11 +189,11 @@ export class Explosion {
 
             // Color & Size Logic
             if (p.isShockwave) {
-                sizes[i] += 100 * dt; // Expand rapid
+                sizes[i] += 40 * dt; // Expand rapid
                 colors[i3] = 1.0; colors[i3+1] = 0.9; colors[i3+2] = 0.5; // Keep yellowish
             } else {
                 // Fire/Smoke
-                sizes[i] += 15 * dt; // Expand cloud
+                sizes[i] += 8 * dt; // Expand cloud
 
                 if (currentLife > 0.5) {
                     // Fire phase: Yellow -> Red
