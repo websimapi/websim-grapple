@@ -144,23 +144,18 @@ export class TrackManager {
         // Simple procedural logic
         const rand = Math.random();
 
-        // 50% straight, 25% left, 25% right
-        // Occasionally 180 turn
+        // 50% straight, 50% turn (split left/right)
+        // Removed U-turns (180) as they caused mesh overlapping issues ("broken" generation)
 
         if (rand < 0.4) {
-             this.addSegment('straight', 60 + Math.random() * 40);
+             this.addSegment('straight', 80 + Math.random() * 60); // Longer straights
         } else {
             const turnDir = Math.random() > 0.5 ? 1 : -1; // 1 = Left, -1 = Right
-            const isUturn = Math.random() > 0.8; // 20% chance of U-turn
-            const angle = isUturn ? Math.PI : Math.PI / 2;
+            const angle = Math.PI / 2; // Fixed 90 degree turns
 
-            // Add a short buffer before turn
-            // this.addSegment('straight', 20);
-
-            // The logic here is tricky. A "turn" in this logic is actually a junction point.
-            // The segment added is the road LEADING to the turn.
-            // Then we rotate.
-            this.addSegment('turn', 30, turnDir, angle);
+            // Add a straight section leading up to the turn
+            // Increased length to prevent turns happening "too soon"
+            this.addSegment('turn', 50 + Math.random() * 30, turnDir, angle);
         }
     }
 

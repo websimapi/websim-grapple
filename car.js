@@ -55,6 +55,9 @@ export class Car {
     }
 
     update(dt, input, trackManager) {
+        // Capture previous state to detect release
+        const wasGrappling = this.isGrappling;
+
         // 1. Input / State Handling
         const grappleInfo = trackManager.getNearestPost(this.position);
         const canGrapple = grappleInfo.post && grappleInfo.distance < 25; // Range
@@ -69,6 +72,11 @@ export class Car {
         } else {
             this.isGrappling = false;
             this.grappleTarget = null;
+        }
+
+        // Auto-straighten logic on release
+        if (wasGrappling && !this.isGrappling) {
+            this.autoStraighten();
         }
 
         // 2. Physics Movement
@@ -150,5 +158,30 @@ export class Car {
         // atan2(x, z) gives rotation around Y
         const angle = Math.atan2(this.direction.x, this.direction.z);
         this.mesh.rotation.y = angle;
+    }
+
+    autoStraighten() {
+        const cardinals = [
+            new THREE.Vector3(0, 0, 1),
+            new THREE.Vector3(0, 0, -1),
+            new THREE.Vector3(1, 0, 0),
+            new THREE.Vector3(-1, 0, 0)
+        ];
+
+        let maxDot = -Infinity;
+        let bestDir = null;
+
+        for (const dir of cardinals) {
+            const dot = this.direction.dot(dir);
+            if (dot > maxDot) {
+                maxDot = dot;
+                bestDir = dir;
+            }
+        }
+
+        // If reasonably aligned (within ~25 degrees, dot > 0.9), snap to cardinal direction
+        if (maxDot > 0.9 && bestDir) {
+            this.direction.copy(bestDir);
+        }
     }
 }
