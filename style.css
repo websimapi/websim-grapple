@@ -89,7 +89,7 @@ body {
 }
 
 h1 {
-    font-size: 60px;
+    font-size: 45px;
     color: #ff0055;
     text-shadow: 0 0 20px #ff0055;
     margin: 0;
@@ -104,9 +104,9 @@ h1 {
 }
 
 #replay-container {
-    width: 80%;
-    max-width: 500px;
-    aspect-ratio: 16/9;
+    width: auto;
+    height: 55vh;
+    aspect-ratio: 9/16;
     background: #000;
     border: 2px solid #333;
     margin-bottom: 20px;
