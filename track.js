@@ -14,12 +14,17 @@ export class TrackManager {
         this.roadTexture.wrapS = THREE.RepeatWrapping;
         this.roadTexture.wrapT = THREE.RepeatWrapping;
         this.roadTexture.repeat.set(1, 4);
+        
+        // Texture Filtering for smoother look
+        this.roadTexture.minFilter = THREE.LinearMipmapLinearFilter;
+        this.roadTexture.magFilter = THREE.LinearFilter;
+        this.roadTexture.anisotropy = 16; // Maximize sharpness at angles
 
         this.roadMat = new THREE.MeshStandardMaterial({ 
             map: this.roadTexture,
-            roughness: 0.2,
-            metalness: 0.5,
-            color: 0x888888
+            roughness: 0.4, // Increased roughness for less plastic look
+            metalness: 0.1, // Reduced metalness
+            color: 0x666666 // Slightly lighter to show texture details
         });
 
         const postTexture = loader.load('./post_texture.png');
@@ -183,22 +188,25 @@ export class TrackManager {
 
         // Check against active segments
         // Increased checkCount to prevent skipping segments if generation is fast
-        const checkCount = Math.min(this.segments.length, 50);
+        const checkCount = Math.min(this.segments.length, 20);
         const startIndex = Math.max(0, this.segments.length - checkCount);
 
         for (let i = startIndex; i < this.segments.length; i++) {
             const seg = this.segments[i];
-            // Stricter width check (seg.width - 2) to account for car width (hitbox)
-            // If car center is within 1 unit of edge, it counts as touching void
-            // Length + 1 for seam overlap remains needed
-            if (isPointOnOBB(position, seg.mesh.position, seg.width - 2, seg.length + 1, seg.angle)) {
+            // Added slight tolerance (+1) to width/length to handle seams and float precision
+            if (isPointOnOBB(position, seg.mesh.position, seg.width + 1, seg.length + 1, seg.angle)) {
                 return true;
             }
         }
 
-        // Removed Post Safe Zone: This was allowing the car to be way off-road near turns
-        // Now, the car must strictly be on the road mesh (Straight or Corner Square)
-        
+        // If we are mid-grapple, we might be temporarily off "road" mesh but swinging through air.
+        // We handle this by being lenient near posts in Game logic or making corners filled.
+        // For arcade style, let's add invisible collision spheres at corners (posts).
+        for(let p of this.posts) {
+            // Being near a post is safe
+            if (position.distanceTo(p.position) < this.width * 1.5) return true;
+        }
+
         return false;
     }
 

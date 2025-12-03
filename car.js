@@ -14,7 +14,7 @@ export class Car {
         this.grappleTarget = null;
         
         // Visuals
-        this.createMesh();
+        this.createDetailedMesh();
         
         // Grapple Line
         const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
@@ -27,31 +27,132 @@ export class Car {
         this.smokeParticles = [];
     }
 
-    createMesh() {
-        const loader = new THREE.TextureLoader();
-        const texture = loader.load('./car_topdown.png');
-        
-        const geo = new THREE.PlaneGeometry(3, 3);
-        const mat = new THREE.MeshStandardMaterial({ 
-            map: texture, 
-            transparent: true,
-            emissive: 0xffffff,
-            emissiveIntensity: 0.2
+    createDetailedMesh() {
+        // Car Dimensions
+        const width = 1.8;
+        const length = 4.2;
+        const height = 0.8;
+
+        // Materials
+        const bodyMat = new THREE.MeshStandardMaterial({ 
+            color: 0x111111, 
+            metalness: 0.9, 
+            roughness: 0.2,
         });
         
-        const body = new THREE.Mesh(geo, mat);
-        body.rotation.x = -Math.PI / 2;
-        body.rotation.z = Math.PI; // Adjust texture orientation
-        this.mesh.add(body);
+        const cabinMat = new THREE.MeshPhysicalMaterial({ 
+            color: 0x000000,
+            metalness: 1.0,
+            roughness: 0.0,
+            transmission: 0.2, // Looks like dark glass
+            reflectivity: 1.0
+        });
+
+        const neonCyan = new THREE.MeshBasicMaterial({ color: 0x00ffff });
+        const neonMagenta = new THREE.MeshBasicMaterial({ color: 0xff00ff });
+        const tailLightMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+        const headLightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+        // 1. Main Chassis
+        const chassisGeo = new THREE.BoxGeometry(width, height, length);
+        const chassis = new THREE.Mesh(chassisGeo, bodyMat);
+        chassis.position.y = height / 2 + 0.3; // Lift off ground
+        chassis.castShadow = true;
+        this.mesh.add(chassis);
+
+        // 2. Cabin / Cockpit
+        const cabinGeo = new THREE.BoxGeometry(width * 0.7, height * 0.6, length * 0.4);
+        const cabin = new THREE.Mesh(cabinGeo, cabinMat);
+        cabin.position.set(0, height + 0.3 + (height * 0.3), -0.2);
+        this.mesh.add(cabin);
+
+        // 3. Side Pontoons / Fenders (Wider lower body)
+        const fenderGeo = new THREE.BoxGeometry(width + 0.4, height * 0.6, length);
+        const fender = new THREE.Mesh(fenderGeo, bodyMat);
+        fender.position.set(0, 0.5, 0);
+        this.mesh.add(fender);
+
+        // 4. Wheels
+        const wheelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.4, 16);
+        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughnes: 0.8 });
         
-        // Headlights
-        const light = new THREE.SpotLight(0xffffff, 20, 60, 0.6, 0.5, 1);
-        light.position.set(0, 1, 1);
-        light.target.position.set(0, 0, 10);
+        const wheelPositions = [
+            [-0.9, 0.4, 1.2], // FL
+            [0.9, 0.4, 1.2],  // FR
+            [-0.9, 0.4, -1.2], // RL
+            [0.9, 0.4, -1.2]   // RR
+        ];
+
+        wheelPositions.forEach(pos => {
+            const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+            wheel.rotation.z = Math.PI / 2;
+            wheel.position.set(...pos);
+            this.mesh.add(wheel);
+        });
+
+        // 5. Neon Strips
+        const stripGeo = new THREE.BoxGeometry(0.1, 0.1, length * 0.9);
+        
+        const leftStrip = new THREE.Mesh(stripGeo, neonCyan);
+        leftStrip.position.set(-width/2 - 0.2, 0.8, 0);
+        this.mesh.add(leftStrip);
+
+        const rightStrip = new THREE.Mesh(stripGeo, neonMagenta);
+        rightStrip.position.set(width/2 + 0.2, 0.8, 0);
+        this.mesh.add(rightStrip);
+
+        // 6. Lights
+        const headLightGeo = new THREE.BoxGeometry(0.4, 0.2, 0.1);
+        const hlLeft = new THREE.Mesh(headLightGeo, headLightMat);
+        hlLeft.position.set(-0.5, 0.7, length/2);
+        this.mesh.add(hlLeft);
+
+        const hlRight = new THREE.Mesh(headLightGeo, headLightMat);
+        hlRight.position.set(0.5, 0.7, length/2);
+        this.mesh.add(hlRight);
+
+        const tailLightGeo = new THREE.BoxGeometry(0.3, 0.2, 0.1);
+        const tlLeft = new THREE.Mesh(tailLightGeo, tailLightMat);
+        tlLeft.position.set(-0.6, 0.8, -length/2);
+        this.mesh.add(tlLeft);
+
+        const tlRight = new THREE.Mesh(tailLightGeo, tailLightMat);
+        tlRight.position.set(0.6, 0.8, -length/2);
+        this.mesh.add(tlRight);
+
+        // Spoiler
+        const spoilerGeo = new THREE.BoxGeometry(width + 0.4, 0.1, 0.8);
+        const spoiler = new THREE.Mesh(spoilerGeo, bodyMat);
+        spoiler.position.set(0, 1.2, -length/2 + 0.2);
+        this.mesh.add(spoiler);
+
+        const spoilerPostGeo = new THREE.BoxGeometry(0.1, 0.4, 0.4);
+        const spLeft = new THREE.Mesh(spoilerPostGeo, bodyMat);
+        spLeft.position.set(-0.6, 1.0, -length/2 + 0.4);
+        this.mesh.add(spLeft);
+        
+        const spRight = new THREE.Mesh(spoilerPostGeo, bodyMat);
+        spRight.position.set(0.6, 1.0, -length/2 + 0.4);
+        this.mesh.add(spRight);
+
+
+        // Real Lights
+        const light = new THREE.SpotLight(0xffffff, 20, 80, 0.6, 0.5, 1);
+        light.position.set(0, 2, 0);
+        light.target.position.set(0, 0, 15);
         this.mesh.add(light);
         this.mesh.add(light.target);
 
+        // Engine Glow
+        const engineLight = new THREE.PointLight(0x00ffff, 2, 5);
+        engineLight.position.set(0, 0.5, -1.5);
+        this.mesh.add(engineLight);
+
         this.scene.add(this.mesh);
+    }
+
+    createMesh() {
+        // Deprecated simple mesh
     }
 
     update(dt, input, trackManager) {
