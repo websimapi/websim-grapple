@@ -13,7 +13,7 @@ export class Game {
         this.finalScoreEl = document.getElementById('final-score');
 
         this.scene = new THREE.Scene();
-        this.scene.fog = new THREE.FogExp2(0x050505, 0.015);
+        this.scene.fog = new THREE.FogExp2(0x050505, 0.005);
 
         // Camera setup
         this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
@@ -36,8 +36,7 @@ export class Game {
         this.composer.addPass(bloomPass);
 
         // Lights
-        const ambientLight = new THREE.AmbientLight(0x404040, 2); 
-        this.scene.add(ambientLight);
+        this.addLights();
 
         // Input
         this.input = { mouseDown: false };
@@ -58,6 +57,19 @@ export class Game {
 
         // Audio
         this.setupAudio();
+    }
+
+    addLights() {
+        const ambientLight = new THREE.AmbientLight(0xffffff, 2.5);
+        this.scene.add(ambientLight);
+
+        const hemiLight = new THREE.HemisphereLight(0x88aaff, 0x222244, 1.2);
+        this.scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+        dirLight.position.set(20, 40, 10);
+        dirLight.castShadow = false;
+        this.scene.add(dirLight);
     }
 
     setupAudio() {
@@ -95,7 +107,7 @@ export class Game {
             this.scene.remove(this.scene.children[0]); 
         }
         // Re-add lights
-        this.scene.add(new THREE.AmbientLight(0x404040, 2));
+        this.addLights();
 
         this.trackManager = new TrackManager(this.scene);
         this.car = new Car(this.scene);
