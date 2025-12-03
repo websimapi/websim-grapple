@@ -38,6 +38,18 @@ body {
     font-style: italic;
 }
 
+#grapple-display {
+    position: absolute;
+    top: 55px;
+    left: 20px;
+    font-size: 18px;
+    font-weight: 900;
+    color: #ff00ff;
+    text-shadow: 0 0 10px #ff00ff;
+    font-style: italic;
+    letter-spacing: 1px;
+}
+
 #instruction {
     position: absolute;
     bottom: 40px;

@@ -10,6 +10,7 @@ export class Game {
     constructor() {
         this.container = document.getElementById('game-container');
         this.scoreEl = document.getElementById('score-display');
+        this.grappleScoreEl = document.getElementById('grapple-display');
         this.gameOverScreen = document.getElementById('game-over-screen');
         this.finalScoreEl = document.getElementById('final-score');
 
@@ -186,7 +187,7 @@ export class Game {
             this.explosions.push(explosion);
             
             // Hide car mesh as it exploded
-            this.car.mesh.visible = false;
+            this.car.hide();
 
             // Play explosion sound (repurposed skidSound)
             if (this.skidSound.buffer) {
@@ -247,6 +248,7 @@ export class Game {
             // Update Score
             this.distanceTraveled += this.car.speed * dt;
             this.scoreEl.innerText = `DISTANCE: ${Math.floor(this.distanceTraveled)}m`;
+            this.grappleScoreEl.innerText = `GRAPPLES: ${this.car.grappleCount}`;
 
             // Camera Follow (Smooth)
             // Target pos: car pos + offset rotated by car direction? 
@@ -258,7 +260,7 @@ export class Game {
             this.camera.lookAt(this.car.position);
 
             // SFX Logic
-            if(this.car.isGrappling && !this.grappleSound.isPlaying && this.grappleSound.buffer) {
+            if(this.car.grappleState === 'FIRING' && !this.grappleSound.isPlaying && this.grappleSound.buffer) {
                 this.grappleSound.play();
             }
         } else if (this.isCrashing) {

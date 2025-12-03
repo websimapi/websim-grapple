@@ -10,12 +10,28 @@ export class Car {
         this.velocity = new THREE.Vector3(0, 0, 0);
         this.speed = 30; // constant linear speed
         this.direction = new THREE.Vector3(0, 0, 1); // Facing Z
-        this.isGrappling = false;
+        
+        // Grapple State
+        this.grappleState = 'IDLE'; // IDLE, FIRING, ATTACHED, RETRACTING
         this.grappleTarget = null;
+        this.hookPosition = new THREE.Vector3();
+        this.grappleCount = 0;
         
         // Visuals
         this.createDetailedMesh();
         
+        // Grapple Hook Mesh
+        const hookGeo = new THREE.ConeGeometry(0.2, 0.6, 8);
+        hookGeo.rotateX(-Math.PI / 2); // Point forward
+        this.hookMesh = new THREE.Mesh(hookGeo, new THREE.MeshStandardMaterial({ 
+            color: 0x00ffff, 
+            emissive: 0x008888,
+            metalness: 0.8,
+            roughness: 0.2
+        }));
+        this.scene.add(this.hookMesh);
+        this.hookMesh.visible = false;
+
         // Grapple Line
         const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
         const lineMat = new THREE.LineBasicMaterial({ color: 0x00ffff, linewidth: 2 });
@@ -155,41 +171,40 @@ export class Car {
         // Deprecated simple mesh
     }
 
+    hide() {
+        this.mesh.visible = false;
+        this.hookMesh.visible = false;
+        this.grappleLine.visible = false;
+    }
+
     update(dt, input, trackManager) {
-        // Capture previous state to detect release
-        const wasGrappling = this.isGrappling;
-
-        // 1. Input / State Handling
+        // 1. Input & State Management
         const grappleInfo = trackManager.getNearestPost(this.position);
-        const canGrapple = grappleInfo.post && grappleInfo.distance < 25; // Range
-
-        if (input.mouseDown && canGrapple) {
-            if (!this.isGrappling) {
-                // Start Grapple
-                this.isGrappling = true;
-                this.grappleTarget = grappleInfo.post;
-                // Play sound trigger here if possible
+        
+        // Input Handling
+        if (input.mouseDown) {
+            // Attempt to fire if IDLE and valid target
+            if (this.grappleState === 'IDLE' && grappleInfo.post && grappleInfo.distance < 40) {
+                this.fireGrapple(grappleInfo.post);
             }
         } else {
-            this.isGrappling = false;
-            this.grappleTarget = null;
+            // Release if currently engaged
+            if (this.grappleState === 'FIRING' || this.grappleState === 'ATTACHED') {
+                this.releaseGrapple();
+            }
         }
 
-        // Auto-straighten logic on release
-        if (wasGrappling && !this.isGrappling) {
-            this.autoStraighten();
-        }
+        // State Machine Logic
+        this.updateGrapplePhysics(dt);
 
-        // 2. Physics Movement
-        if (this.isGrappling && this.grappleTarget) {
+        // 2. Car Movement
+        if (this.grappleState === 'ATTACHED' && this.grappleTarget) {
             // Circular Motion Logic
             const postPos = this.grappleTarget.position;
             const radiusVector = new THREE.Vector3().subVectors(this.position, postPos);
             const radius = radiusVector.length();
             
             // Calculate tangent direction (Perpendicular to radius)
-            // Determine chirality (clockwise vs counter-clockwise)
-            // Cross product of Radius and Up(0,1,0) gives tangent
             let tangent = new THREE.Vector3().crossVectors(radiusVector, new THREE.Vector3(0, 1, 0)).normalize();
             
             // Check if tangent aligns with current velocity, if not, flip it
@@ -198,23 +213,12 @@ export class Car {
             }
 
             // Move along tangent
-            // Angular velocity w = v / r
-            // Arc length = v * dt
-            // Angle change = Arc / r
             const arcLength = this.speed * dt;
             const angleChange = arcLength / radius;
             
-            // Rotate position around post
-            // Cross product determines axis of rotation? No, just rotate around Y at Pivot
-            // Determine direction of rotation based on which side of velocity the post is
-            // Simple approach: Use rotateAround
-            
-            // Determine rotation direction (Left or Right relative to car)
+            // Determine rotation direction
             const toPost = new THREE.Vector3().subVectors(postPos, this.position);
             const crossY = new THREE.Vector3().crossVectors(this.direction, toPost).y;
-            // Fix: Invert rotation direction logic. 
-            // If crossY > 0 (Post is Left/Right?), we need specific rotation direction.
-            // Validated: If Post is Right (Right Turn), crossY > 0. We need CW rotation (-1).
             const rotDir = crossY > 0 ? -1 : 1; 
 
             // Apply rotation to position
@@ -227,24 +231,11 @@ export class Car {
             // Update direction to new tangent
             this.direction.copy(tangent).normalize();
             
-            // Increase speed slightly during drift ("High Octane")
+            // Increase speed slightly during drift
             this.speed = Math.min(this.speed + 10 * dt, 50);
-
-            // Visuals
-            this.grappleLine.visible = true;
-            const positions = this.grappleLine.geometry.attributes.position.array;
-            positions[0] = this.position.x;
-            positions[1] = this.position.y;
-            positions[2] = this.position.z;
-            positions[3] = postPos.x;
-            positions[4] = postPos.y;
-            positions[5] = postPos.z;
-            this.grappleLine.geometry.attributes.position.needsUpdate = true;
 
         } else {
             // Linear Motion
-            this.grappleLine.visible = false;
-            
             // Normalize speed back to base
             this.speed = THREE.MathUtils.lerp(this.speed, 35, dt * 2);
 
@@ -256,9 +247,94 @@ export class Car {
         this.mesh.position.copy(this.position);
         
         // Rotate Mesh to face direction
-        // atan2(x, z) gives rotation around Y
         const angle = Math.atan2(this.direction.x, this.direction.z);
         this.mesh.rotation.y = angle;
+    }
+
+    fireGrapple(target) {
+        this.grappleState = 'FIRING';
+        this.grappleTarget = target;
+        this.hookPosition.copy(this.position); // Start at car
+        this.hookMesh.visible = true;
+        this.grappleLine.visible = true;
+    }
+
+    releaseGrapple() {
+        if (this.grappleState === 'ATTACHED') {
+            this.grappleCount++;
+            this.autoStraighten();
+        }
+        this.grappleState = 'RETRACTING';
+        // Keep target for retraction origin references if needed, but we use hookPosition
+        this.grappleTarget = null;
+    }
+
+    updateGrapplePhysics(dt) {
+        const hookSpeed = 150; // Speed of hook travel
+
+        if (this.grappleState === 'FIRING') {
+            const targetPos = this.grappleTarget.position;
+            const dist = this.hookPosition.distanceTo(targetPos);
+            const travelDist = hookSpeed * dt;
+
+            if (dist <= travelDist) {
+                // Reached target
+                this.hookPosition.copy(targetPos);
+                this.grappleState = 'ATTACHED';
+            } else {
+                // Move towards target
+                const dir = new THREE.Vector3().subVectors(targetPos, this.hookPosition).normalize();
+                this.hookPosition.add(dir.multiplyScalar(travelDist));
+            }
+        }
+        else if (this.grappleState === 'ATTACHED') {
+            // Lock hook to post (in case of floating point drift or moving posts)
+            if (this.grappleTarget) {
+                this.hookPosition.copy(this.grappleTarget.position);
+            }
+        }
+        else if (this.grappleState === 'RETRACTING') {
+            const targetPos = this.position; // Retract to car
+            const dist = this.hookPosition.distanceTo(targetPos);
+            const travelDist = hookSpeed * dt;
+
+            if (dist <= travelDist) {
+                // Reached car
+                this.grappleState = 'IDLE';
+                this.hookMesh.visible = false;
+                this.grappleLine.visible = false;
+            } else {
+                // Move towards car
+                const dir = new THREE.Vector3().subVectors(targetPos, this.hookPosition).normalize();
+                this.hookPosition.add(dir.multiplyScalar(travelDist));
+            }
+        }
+
+        // Update Visuals
+        if (this.grappleState !== 'IDLE') {
+            // Update Line
+            const positions = this.grappleLine.geometry.attributes.position.array;
+            positions[0] = this.position.x;
+            positions[1] = this.position.y + 0.5; // Offset from center of car
+            positions[2] = this.position.z;
+            positions[3] = this.hookPosition.x;
+            positions[4] = this.hookPosition.y;
+            positions[5] = this.hookPosition.z;
+            this.grappleLine.geometry.attributes.position.needsUpdate = true;
+
+            // Update Hook Mesh orientation
+            this.hookMesh.position.copy(this.hookPosition);
+            
+            // Orient hook to face away from car (tension) or towards travel direction
+            if (this.grappleState === 'FIRING') {
+                this.hookMesh.lookAt(this.grappleTarget.position);
+            } else if (this.grappleState === 'RETRACTING') {
+                this.hookMesh.lookAt(this.position);
+            } else {
+                 // Attached: look at car (tension)
+                 this.hookMesh.lookAt(this.position);
+            }
+        }
     }
 
     autoStraighten() {
