@@ -180,6 +180,11 @@ export class Game {
         this.fallVelocity = this.car.direction.clone().multiplyScalar(20);
         this.fallVelocity.y = -10;
 
+        // Populate the void below with visible hazards for the clip
+        if (this.spaceEnvironment) {
+            this.spaceEnvironment.spawnAsteroidField(this.car.position);
+        }
+
         if (this.engineSound.isPlaying) this.engineSound.stop();
     }
 
@@ -212,11 +217,11 @@ export class Game {
         }
 
         // Camera follow
-        // Pull back significantly to show context and asteroids below
-        const targetCamPos = this.car.position.clone().add(new THREE.Vector3(0, 60, 50));
+        // Pull back further to show the fall and surroundings (asteroids)
+        const targetCamPos = this.car.position.clone().add(new THREE.Vector3(0, 60, 40));
         
         // Slower camera follow during explosion for cinematic effect
-        const lerpSpeed = this.explosionTriggered ? dt * 2 : dt * 5;
+        const lerpSpeed = this.explosionTriggered ? dt * 2 : dt * 3;
         this.camera.position.lerp(targetCamPos, lerpSpeed);
         this.camera.lookAt(this.car.position);
     }

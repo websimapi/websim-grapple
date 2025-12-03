@@ -272,7 +272,7 @@ export class SpaceEnvironment {
 
     createAsteroid(zCenter, isInterceptor = false, targetPos = null, targetVel = null) {
         // More detailed mesh
-        const radius = isInterceptor ? 3 + Math.random() * 2 : 10 + Math.random() * 15;
+        const radius = isInterceptor ? 3 + Math.random() * 2 : 5 + Math.random() * 12;
         const detail = 1; 
         const geo = new THREE.IcosahedronGeometry(radius, detail);
         
@@ -336,18 +336,15 @@ export class SpaceEnvironment {
             
         } else {
             // Background drift
-            const s = 2 + Math.random() * 4; // Larger scale
-            mesh.scale.set(s, s, s);
-
-            const realRadius = radius * s;
             const x = (Math.random() - 0.5) * 350; 
-            // Ensure strictly below track (Y=0) with buffer based on size
-            const y = -realRadius - 30 - Math.random() * 200; 
+            const y = -80 - Math.random() * 200; 
             const z = zCenter + (Math.random() - 0.5) * this.chunkSize;
             
             mesh.position.set(x, y, z);
             mesh.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI);
-            
+            const s = 1 + Math.random();
+            mesh.scale.set(s, s, s);
+
             // Drift velocity
             wrapper.velocity.set(
                 (Math.random()-0.5) * 8,
@@ -372,6 +369,38 @@ export class SpaceEnvironment {
         const wrapper = this.createAsteroid(0, true, targetPos, targetVel);
         this.scene.add(wrapper.mesh);
         this.asteroids.push(wrapper);
+    }
+
+    spawnAsteroidField(centerPos) {
+        // Create a dense cluster below the track where the player is falling
+        const count = 25;
+        for(let i=0; i<count; i++) {
+            const wrapper = this.createAsteroid(centerPos.z); 
+            
+            const angle = Math.random() * Math.PI * 2;
+            const r = Math.random() * 60; 
+            const yOffset = -15 - Math.random() * 120; 
+            
+            wrapper.mesh.position.set(
+                centerPos.x + Math.cos(angle) * r,
+                centerPos.y + yOffset,
+                centerPos.z + Math.sin(angle) * r
+            );
+            
+            // Minimal drift
+            wrapper.velocity.set(
+                (Math.random()-0.5) * 2, 
+                (Math.random()-0.5) * 2, 
+                (Math.random()-0.5) * 2
+            );
+            
+            const s = 1.5 + Math.random() * 1.5;
+            wrapper.mesh.scale.set(s, s, s);
+            wrapper.radius *= s;
+            
+            this.scene.add(wrapper.mesh);
+            this.asteroids.push(wrapper);
+        }
     }
 
     update(dt, cameraPos) {
