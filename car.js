@@ -10,21 +10,62 @@ export class Car {
         this.velocity = new THREE.Vector3(0, 0, 0);
         this.speed = 30; // constant linear speed
         this.direction = new THREE.Vector3(0, 0, 1); // Facing Z
-        this.isGrappling = false;
-        this.grappleTarget = null;
         
+        // Grapple State
+        this.grappleState = 'IDLE'; // IDLE, FIRING, LATCHED, RETRACTING
+        this.grappleTarget = null;
+        this.grappleHookPos = new THREE.Vector3();
+
         // Visuals
         this.createMesh();
+        this.createHookVisuals();
         
-        // Grapple Line
+        // Drift particles (Basic)
+        this.smokeParticles = [];
+    }
+
+    get isGrappling() {
+        // For game.js logic (sound triggers etc)
+        return this.grappleState === 'FIRING' || this.grappleState === 'LATCHED';
+    }
+
+    createHookVisuals() {
+        // Hook Mesh Group
+        this.hookGroup = new THREE.Group();
+        const metalMat = new THREE.MeshStandardMaterial({ color: 0x555555, metalness: 0.8, roughness: 0.2 });
+
+        // Shaft
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.8), metalMat);
+        shaft.rotation.x = Math.PI / 2;
+        this.hookGroup.add(shaft);
+
+        // Claws
+        for(let i=0; i<3; i++) {
+            const claw = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.5, 8), metalMat);
+            const angle = (i / 3) * Math.PI * 2;
+            claw.position.set(Math.cos(angle) * 0.2, Math.sin(angle) * 0.2, 0.3);
+            claw.lookAt(0,0,5); 
+            claw.rotation.x -= 0.5; // Hook inward
+            this.hookGroup.add(claw);
+        }
+        
+        this.scene.add(this.hookGroup);
+        this.hookGroup.visible = false;
+
+        // Rope - Brown
         const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-        const lineMat = new THREE.LineBasicMaterial({ color: 0x00ffff, linewidth: 2 });
+        const lineMat = new THREE.LineBasicMaterial({ color: 0x8B4513, linewidth: 3 });
         this.grappleLine = new THREE.Line(lineGeo, lineMat);
         this.grappleLine.visible = false;
         this.scene.add(this.grappleLine);
 
-        // Drift particles (Basic)
-        this.smokeParticles = [];
+        // Wrapping Effect Mesh (Torus on post)
+        const wrapGeo = new THREE.TorusGeometry(0.85, 0.15, 8, 16);
+        const wrapMat = new THREE.MeshStandardMaterial({ color: 0x8B4513 });
+        this.wrapMesh = new THREE.Mesh(wrapGeo, wrapMat);
+        this.wrapMesh.rotation.x = Math.PI / 2;
+        this.wrapMesh.visible = false;
+        this.scene.add(this.wrapMesh);
     }
 
     createMesh() {
@@ -55,109 +96,158 @@ export class Car {
     }
 
     update(dt, input, trackManager) {
-        // Capture previous state to detect release
-        const wasGrappling = this.isGrappling;
-
         // 1. Input / State Handling
         const grappleInfo = trackManager.getNearestPost(this.position);
-        const canGrapple = grappleInfo.post && grappleInfo.distance < 25; // Range
+        const canGrapple = grappleInfo.post && grappleInfo.distance < 35; // Increased range for feel
 
-        if (input.mouseDown && canGrapple) {
-            if (!this.isGrappling) {
-                // Start Grapple
-                this.isGrappling = true;
+        if (input.mouseDown) {
+            if (this.grappleState === 'IDLE' && canGrapple) {
+                // START FIRING
+                this.grappleState = 'FIRING';
                 this.grappleTarget = grappleInfo.post;
-                // Play sound trigger here if possible
+                this.grappleHookPos.copy(this.position); // Start at car
+                this.hookGroup.visible = true;
+                this.grappleLine.visible = true;
             }
         } else {
-            this.isGrappling = false;
-            this.grappleTarget = null;
-        }
-
-        // Auto-straighten logic on release
-        if (wasGrappling && !this.isGrappling) {
-            this.autoStraighten();
-        }
-
-        // 2. Physics Movement
-        if (this.isGrappling && this.grappleTarget) {
-            // Circular Motion Logic
-            const postPos = this.grappleTarget.position;
-            const radiusVector = new THREE.Vector3().subVectors(this.position, postPos);
-            const radius = radiusVector.length();
-            
-            // Calculate tangent direction (Perpendicular to radius)
-            // Determine chirality (clockwise vs counter-clockwise)
-            // Cross product of Radius and Up(0,1,0) gives tangent
-            let tangent = new THREE.Vector3().crossVectors(radiusVector, new THREE.Vector3(0, 1, 0)).normalize();
-            
-            // Check if tangent aligns with current velocity, if not, flip it
-            if (tangent.dot(this.direction) < 0) {
-                tangent.negate();
+            // RELEASE
+            if (this.grappleState === 'LATCHED' || this.grappleState === 'FIRING') {
+                this.grappleState = 'RETRACTING';
+                this.autoStraighten();
+                this.wrapMesh.visible = false; // Stop wrapping effect
             }
+        }
 
-            // Move along tangent
-            // Angular velocity w = v / r
-            // Arc length = v * dt
-            // Angle change = Arc / r
-            const arcLength = this.speed * dt;
-            const angleChange = arcLength / radius;
-            
-            // Rotate position around post
-            // Cross product determines axis of rotation? No, just rotate around Y at Pivot
-            // Determine direction of rotation based on which side of velocity the post is
-            // Simple approach: Use rotateAround
-            
-            // Determine rotation direction (Left or Right relative to car)
-            const toPost = new THREE.Vector3().subVectors(postPos, this.position);
-            const crossY = new THREE.Vector3().crossVectors(this.direction, toPost).y;
-            // Fix: Invert rotation direction logic. 
-            // If crossY > 0 (Post is Left/Right?), we need specific rotation direction.
-            // Validated: If Post is Right (Right Turn), crossY > 0. We need CW rotation (-1).
-            const rotDir = crossY > 0 ? -1 : 1; 
+        // 2. Physics & Animation Logic based on State
+        const hookSpeed = 200; // Fast projectile
 
-            // Apply rotation to position
-            const pos2D = new THREE.Vector2(this.position.x - postPos.x, this.position.z - postPos.z);
-            pos2D.rotateAround(new THREE.Vector2(0,0), rotDir * angleChange);
-            
-            this.position.x = postPos.x + pos2D.x;
-            this.position.z = postPos.z + pos2D.y;
+        if (this.grappleState === 'FIRING') {
+            // Linear Move (Car)
+            this.moveLinear(dt);
 
-            // Update direction to new tangent
-            this.direction.copy(tangent).normalize();
-            
-            // Increase speed slightly during drift ("High Octane")
-            this.speed = Math.min(this.speed + 10 * dt, 50);
+            // Animate Hook
+            const target = this.grappleTarget.position.clone();
+            target.y = 2; // Hit center of post
+            const toTarget = new THREE.Vector3().subVectors(target, this.grappleHookPos);
+            const dist = toTarget.length();
 
-            // Visuals
-            this.grappleLine.visible = true;
-            const positions = this.grappleLine.geometry.attributes.position.array;
-            positions[0] = this.position.x;
-            positions[1] = this.position.y;
-            positions[2] = this.position.z;
-            positions[3] = postPos.x;
-            positions[4] = postPos.y;
-            positions[5] = postPos.z;
+            if (dist < hookSpeed * dt) {
+                // HIT
+                this.grappleHookPos.copy(target);
+                this.grappleState = 'LATCHED';
+                
+                // Trigger wrap effect
+                this.wrapMesh.visible = true;
+                this.wrapMesh.position.copy(target);
+                this.wrapMesh.scale.set(0.1, 0.1, 0.1);
+            } else {
+                toTarget.normalize().multiplyScalar(hookSpeed * dt);
+                this.grappleHookPos.add(toTarget);
+            }
+            // Hook faces target
+            this.hookGroup.lookAt(target);
+
+        } else if (this.grappleState === 'LATCHED') {
+            // Circular Move (Car)
+            this.moveCircular(dt, this.grappleTarget);
+            
+            // Lock Hook Position
+            this.grappleHookPos.copy(this.grappleTarget.position);
+            this.grappleHookPos.y = 2;
+            
+            // Animate Wrap (Spin and scale up)
+            this.wrapMesh.rotateZ(dt * 15);
+            this.wrapMesh.scale.lerp(new THREE.Vector3(1, 1, 1), dt * 10);
+
+            // Hook faces car to show tension
+            this.hookGroup.lookAt(this.position);
+
+        } else if (this.grappleState === 'RETRACTING') {
+            // Linear Move (Car)
+            this.moveLinear(dt);
+
+            // Animate Hook returning
+            const target = this.position.clone();
+            target.y = 1;
+            const toTarget = new THREE.Vector3().subVectors(target, this.grappleHookPos);
+            const dist = toTarget.length();
+
+            if (dist < hookSpeed * dt * 2) {
+                // Returned
+                this.grappleState = 'IDLE';
+                this.hookGroup.visible = false;
+                this.grappleLine.visible = false;
+            } else {
+                toTarget.normalize().multiplyScalar(hookSpeed * dt * 2);
+                this.grappleHookPos.add(toTarget);
+            }
+            // Hook faces car
+            this.hookGroup.lookAt(this.position);
+
+        } else {
+            // IDLE
+            this.moveLinear(dt);
+        }
+
+        // 3. Update Visuals Common
+        if (this.grappleState !== 'IDLE') {
+            this.hookGroup.position.copy(this.grappleHookPos);
+            
+            // Update Line Geometry
+            const pos = this.grappleLine.geometry.attributes.position.array;
+            pos[0] = this.position.x; pos[1] = this.position.y; pos[2] = this.position.z;
+            pos[3] = this.grappleHookPos.x; pos[4] = this.grappleHookPos.y; pos[5] = this.grappleHookPos.z;
             this.grappleLine.geometry.attributes.position.needsUpdate = true;
-
-        } else {
-            // Linear Motion
-            this.grappleLine.visible = false;
-            
-            // Normalize speed back to base
-            this.speed = THREE.MathUtils.lerp(this.speed, 35, dt * 2);
-
-            const moveStep = this.direction.clone().multiplyScalar(this.speed * dt);
-            this.position.add(moveStep);
         }
 
-        // Apply Position
+        // Apply Position to Mesh
         this.mesh.position.copy(this.position);
         
         // Rotate Mesh to face direction
-        // atan2(x, z) gives rotation around Y
         const angle = Math.atan2(this.direction.x, this.direction.z);
         this.mesh.rotation.y = angle;
+    }
+
+    moveLinear(dt) {
+        // Normalize speed back to base
+        this.speed = THREE.MathUtils.lerp(this.speed, 35, dt * 2);
+
+        const moveStep = this.direction.clone().multiplyScalar(this.speed * dt);
+        this.position.add(moveStep);
+    }
+
+    moveCircular(dt, post) {
+        const postPos = post.position;
+        const radiusVector = new THREE.Vector3().subVectors(this.position, postPos);
+        const radius = radiusVector.length();
+        
+        // Tangent & Chirality
+        let tangent = new THREE.Vector3().crossVectors(radiusVector, new THREE.Vector3(0, 1, 0)).normalize();
+        if (tangent.dot(this.direction) < 0) {
+            tangent.negate();
+        }
+
+        // Circular Motion Logic
+        const arcLength = this.speed * dt;
+        const angleChange = arcLength / radius;
+        
+        // Determine rotation direction
+        const toPost = new THREE.Vector3().subVectors(postPos, this.position);
+        const crossY = new THREE.Vector3().crossVectors(this.direction, toPost).y;
+        const rotDir = crossY > 0 ? -1 : 1; 
+
+        // Apply rotation
+        const pos2D = new THREE.Vector2(this.position.x - postPos.x, this.position.z - postPos.z);
+        pos2D.rotateAround(new THREE.Vector2(0,0), rotDir * angleChange);
+        
+        this.position.x = postPos.x + pos2D.x;
+        this.position.z = postPos.z + pos2D.y;
+
+        // Update direction
+        this.direction.copy(tangent).normalize();
+        
+        // Speed Boost
+        this.speed = Math.min(this.speed + 10 * dt, 50);
     }
 
     autoStraighten() {
