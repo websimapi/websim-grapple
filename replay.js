@@ -27,8 +27,8 @@ export class ReplayRecorder {
             // Note: This connects in parallel to the default destination (speakers)
             this.audioListener.gain.connect(this.audioDest);
 
-            // 2. Video Setup (30 FPS)
-            const canvasStream = this.canvas.captureStream(30);
+            // 2. Video Setup (0 FPS = Capture on Render emit for tightest sync)
+            const canvasStream = this.canvas.captureStream(0);
             
             // 3. Combine Tracks
             const tracks = [
@@ -58,7 +58,10 @@ export class ReplayRecorder {
             }
 
             this.stream = new MediaStream(tracks);
-            this.mediaRecorder = new MediaRecorder(this.stream, { mimeType, videoBitsPerSecond: 2500000 }); // 2.5Mbps
+            this.mediaRecorder = new MediaRecorder(this.stream, { 
+                mimeType, 
+                videoBitsPerSecond: 5000000 // High bitrate for crisp movement
+            }); 
             
             this.mediaRecorder.ondataavailable = (e) => {
                 if (e.data.size > 0) {

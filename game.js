@@ -212,7 +212,8 @@ export class Game {
         }
 
         // Camera follow
-        const targetCamPos = this.car.position.clone().add(new THREE.Vector3(0, 30, 20));
+        // Pull back significantly to show context and asteroids below
+        const targetCamPos = this.car.position.clone().add(new THREE.Vector3(0, 60, 50));
         
         // Slower camera follow during explosion for cinematic effect
         const lerpSpeed = this.explosionTriggered ? dt * 2 : dt * 5;

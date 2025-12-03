@@ -272,7 +272,7 @@ export class SpaceEnvironment {
 
     createAsteroid(zCenter, isInterceptor = false, targetPos = null, targetVel = null) {
         // More detailed mesh
-        const radius = isInterceptor ? 3 + Math.random() * 2 : 5 + Math.random() * 12;
+        const radius = isInterceptor ? 3 + Math.random() * 2 : 10 + Math.random() * 15;
         const detail = 1; 
         const geo = new THREE.IcosahedronGeometry(radius, detail);
         
@@ -336,15 +336,18 @@ export class SpaceEnvironment {
             
         } else {
             // Background drift
+            const s = 2 + Math.random() * 4; // Larger scale
+            mesh.scale.set(s, s, s);
+
+            const realRadius = radius * s;
             const x = (Math.random() - 0.5) * 350; 
-            const y = -80 - Math.random() * 200; 
+            // Ensure strictly below track (Y=0) with buffer based on size
+            const y = -realRadius - 30 - Math.random() * 200; 
             const z = zCenter + (Math.random() - 0.5) * this.chunkSize;
             
             mesh.position.set(x, y, z);
             mesh.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI);
-            const s = 1 + Math.random();
-            mesh.scale.set(s, s, s);
-
+            
             // Drift velocity
             wrapper.velocity.set(
                 (Math.random()-0.5) * 8,
