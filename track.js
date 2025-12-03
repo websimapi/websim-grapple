@@ -189,7 +189,7 @@ export class TrackManager {
         for (let i = startIndex; i < this.segments.length; i++) {
             const seg = this.segments[i];
             // Added slight tolerance (+1) to width/length to handle seams and float precision
-            if (isPointOnOBB(position, seg.mesh.position, seg.width + 1, seg.length + 1, seg.angle)) {
+            if (isPointOnOBB(position, seg.mesh.position, seg.width + 0.2, seg.length + 0.2, seg.angle)) {
                 return true;
             }
         }
