@@ -84,8 +84,17 @@ export class TrackManager {
             const cornerGeo = new THREE.PlaneGeometry(this.width, this.width);
             const cornerMesh = new THREE.Mesh(cornerGeo, this.roadMat);
             cornerMesh.rotation.x = -Math.PI / 2;
-            cornerMesh.position.copy(this.currentPos);
+            
+            // Position corner center: CurrentPos (end of straight) + Half Width forward
+            const cornerCenterOffset = this.currentDir.clone().multiplyScalar(this.width / 2);
+            const cornerCenter = this.currentPos.clone().add(cornerCenterOffset);
+            
+            cornerMesh.position.copy(cornerCenter);
             cornerMesh.position.y = 0.05; // Slightly raised to prevent z-fighting
+            
+            // Align corner rotation with incoming road
+            cornerMesh.rotation.z = seg.mesh.rotation.z;
+
             this.scene.add(cornerMesh);
 
             this.segments.push({
@@ -106,7 +115,7 @@ export class TrackManager {
             // If turnDir is -1 (Left/CW rotation from South to West), post should be on Left.
             // perp is Left. 
 
-            const postPos = this.currentPos.clone();
+            const postPos = cornerCenter.clone();
             
             // Calculate vector pointing to the "Inner Corner" (Apex)
             // This requires moving laterally (Inside) and longitudinally (Backwards/Against Flow)
@@ -132,11 +141,20 @@ export class TrackManager {
                 active: true
             });
 
-            // Rotate direction for next segment
+            // Rotate direction for next segment logic:
+            // 1. We are currently at the "End" of the straight (Start of corner).
+            // 2. We need to effectively "move" to the new start point for the next segment.
+            //    The next segment should start at the edge of the corner square in the NEW direction.
+            
+            // Move cursor to Corner Center
+            this.currentPos.add(cornerCenterOffset);
+
+            // Rotate direction
             const rotationAxis = new THREE.Vector3(0, 1, 0);
-            // turnDir: 1 = Left, -1 = Right.
-            // Angle: PI/2 for 90, PI for 180.
             this.currentDir.applyAxisAngle(rotationAxis, turnDir * angle); 
+            
+            // Move cursor from Center to New Edge
+            this.currentPos.add(this.currentDir.clone().multiplyScalar(this.width / 2));
         }
     }
 
@@ -160,14 +178,18 @@ export class TrackManager {
     }
 
     isOnTrack(position) {
-        // Check against all active segments
-        // Optimization: Only check last 5 segments
-        const checkCount = Math.min(this.segments.length, 6);
-        const startIndex = this.segments.length - checkCount;
+        // Safe zone at start (0,0,0) to prevent immediate wipeout on spawn
+        if (position.length() < 15) return true;
+
+        // Check against active segments
+        // Increased checkCount to prevent skipping segments if generation is fast
+        const checkCount = Math.min(this.segments.length, 20);
+        const startIndex = Math.max(0, this.segments.length - checkCount);
 
         for (let i = startIndex; i < this.segments.length; i++) {
             const seg = this.segments[i];
-            if (isPointOnOBB(position, seg.mesh.position, seg.width, seg.length, seg.angle)) {
+            // Added slight tolerance (+1) to width/length to handle seams and float precision
+            if (isPointOnOBB(position, seg.mesh.position, seg.width + 1, seg.length + 1, seg.angle)) {
                 return true;
             }
         }
