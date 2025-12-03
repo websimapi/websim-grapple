@@ -81,7 +81,6 @@ export class Game {
 
         // Replay System
         this.replayRecorder = new ReplayRecorder(this.renderer.domElement, this.listener);
-        this.lastReplayUrl = null;
 
         // Explosion / crash state
         this.explosionTriggered = false;
@@ -140,18 +139,6 @@ export class Game {
         // Stop any previous recording just in case
         if (this.replayRecorder && this.replayRecorder.isRecording) {
             this.replayRecorder.stop();
-        }
-
-        // Cleanup previous replay
-        if (this.lastReplayUrl) {
-            URL.revokeObjectURL(this.lastReplayUrl);
-            this.lastReplayUrl = null;
-        }
-        const video = document.getElementById('replay-video');
-        if (video) {
-            video.pause();
-            video.removeAttribute('src');
-            video.load();
         }
 
         // Re-add lights
@@ -271,7 +258,6 @@ export class Game {
         if (this.replayRecorder) {
             const url = await this.replayRecorder.stop();
             if (url) {
-                this.lastReplayUrl = url;
                 const video = document.getElementById('replay-video');
                 video.src = url;
                 video.play().catch(e => console.log('Replay autoplay blocked:', e));
