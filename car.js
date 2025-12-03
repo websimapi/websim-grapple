@@ -54,24 +54,6 @@ export class Car {
         this.scene.add(this.mesh);
     }
 
-    getCorners() {
-        const w = 1.3; // Half width (slightly less than 1.5 to provide fair hitbox)
-        const l = 1.3; // Half length
-        
-        const up = new THREE.Vector3(0, 1, 0);
-        const right = new THREE.Vector3().crossVectors(this.direction, up).normalize();
-        
-        const fwd = this.direction.clone().multiplyScalar(l);
-        const rgt = right.multiplyScalar(w);
-        
-        return [
-            this.position.clone().add(fwd).add(rgt),
-            this.position.clone().add(fwd).sub(rgt),
-            this.position.clone().sub(fwd).add(rgt),
-            this.position.clone().sub(fwd).sub(rgt)
-        ];
-    }
-
     update(dt, input, trackManager) {
         // Capture previous state to detect release
         const wasGrappling = this.isGrappling;

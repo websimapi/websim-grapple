@@ -152,16 +152,7 @@ export class Game {
             }
 
             // Check collision/Off-road
-            const corners = this.car.getCorners();
-            let isSafe = true;
-            for(const corner of corners) {
-                if (!this.trackManager.isOnTrack(corner)) {
-                    isSafe = false;
-                    break;
-                }
-            }
-
-            if (!isSafe) {
+            if (!this.trackManager.isOnTrack(this.car.position)) {
                 this.gameOver();
             }
 
