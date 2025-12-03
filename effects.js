@@ -270,53 +270,105 @@ export class SpaceEnvironment {
         this.scene.add(this.stars);
     }
 
-    createAsteroid(zCenter) {
-        // Procedural Asteroid
-        const radius = 5 + Math.random() * 12;
-        const detail = 0; // Low poly
-        const geo = new THREE.DodecahedronGeometry(radius, detail);
+    createAsteroid(zCenter, isInterceptor = false, targetPos = null, targetVel = null) {
+        // More detailed mesh
+        const radius = isInterceptor ? 3 + Math.random() * 2 : 5 + Math.random() * 12;
+        const detail = 1; 
+        const geo = new THREE.IcosahedronGeometry(radius, detail);
         
-        // Vertex displacement for rock shape
+        // Vertex displacement for detailed rock shape
         const posAttribute = geo.attributes.position;
         const vector = new THREE.Vector3();
         
         for (let i = 0; i < posAttribute.count; i++) {
             vector.fromBufferAttribute(posAttribute, i);
-            const noise = 0.7 + Math.random() * 0.6;
+            const noise = 1 + 0.3 * Math.sin(vector.x * 0.5 + vector.z * 0.3) 
+                          + 0.2 * Math.cos(vector.y * 0.8) 
+                          + 0.1 * Math.sin(vector.x * 2.5); // Multi-freq noise
             vector.multiplyScalar(noise);
             posAttribute.setXYZ(i, vector.x, vector.y, vector.z);
         }
         geo.computeVertexNormals();
 
         const mat = new THREE.MeshStandardMaterial({
-            color: 0x666666,
-            roughness: 0.9,
+            color: 0x665555,
+            roughness: 0.8,
             metalness: 0.2,
             flatShading: true
         });
 
         const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
         
-        // Position Deep Below Track
-        const x = (Math.random() - 0.5) * 350; 
-        const y = -80 - Math.random() * 200; // Deep void layer
-        const z = zCenter + (Math.random() - 0.5) * this.chunkSize;
-        
-        mesh.position.set(x, y, z);
-        mesh.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI);
-        const s = 1 + Math.random();
-        mesh.scale.set(s, s, s);
+        const wrapper = {
+            mesh: mesh,
+            velocity: new THREE.Vector3(),
+            rotSpeed: new THREE.Vector3(
+                (Math.random()-0.5), (Math.random()-0.5), (Math.random()-0.5)
+            ),
+            radius: radius,
+            isInterceptor: isInterceptor
+        };
 
-        return mesh;
+        if (isInterceptor && targetPos) {
+            // Spawn relative to target to ensure hit
+            const angle = Math.random() * Math.PI * 2;
+            const dist = 70; // Spawn distance
+            // Spawn from below/side
+            const spawnOffset = new THREE.Vector3(
+                Math.cos(angle) * dist,
+                -30 - Math.random() * 20,
+                Math.sin(angle) * dist
+            );
+            
+            mesh.position.copy(targetPos).add(spawnOffset);
+            
+            // Calculate velocity to hit target in ~1.0 seconds
+            // Predict target location (with gravity approx)
+            const interceptTime = 1.0;
+            const futurePos = targetPos.clone().add(targetVel.clone().multiplyScalar(interceptTime));
+            futurePos.y -= 40; // Rough gravity approximation
+
+            const dir = new THREE.Vector3().subVectors(futurePos, mesh.position).normalize();
+            const speed = mesh.position.distanceTo(futurePos) / interceptTime;
+            wrapper.velocity.copy(dir).multiplyScalar(speed);
+            
+        } else {
+            // Background drift
+            const x = (Math.random() - 0.5) * 350; 
+            const y = -80 - Math.random() * 200; 
+            const z = zCenter + (Math.random() - 0.5) * this.chunkSize;
+            
+            mesh.position.set(x, y, z);
+            mesh.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI);
+            const s = 1 + Math.random();
+            mesh.scale.set(s, s, s);
+
+            // Drift velocity
+            wrapper.velocity.set(
+                (Math.random()-0.5) * 8,
+                (Math.random()-0.5) * 4,
+                (Math.random()-0.5) * 8
+            );
+        }
+
+        return wrapper;
     }
 
     generateChunk(z) {
         const count = 5 + Math.floor(Math.random() * 5);
         for(let i=0; i<count; i++) {
-            const ast = this.createAsteroid(z);
-            this.scene.add(ast);
-            this.asteroids.push(ast);
+            const wrapper = this.createAsteroid(z);
+            this.scene.add(wrapper.mesh);
+            this.asteroids.push(wrapper);
         }
+    }
+
+    spawnInterceptor(targetPos, targetVel) {
+        const wrapper = this.createAsteroid(0, true, targetPos, targetVel);
+        this.scene.add(wrapper.mesh);
+        this.asteroids.push(wrapper);
     }
 
     update(dt, cameraPos) {
@@ -330,30 +382,47 @@ export class SpaceEnvironment {
             this.generateChunk(this.lastChunkZ);
         }
 
-        // Cleanup behind
+        // Cleanup and Physics
         const trailZ = cameraPos.z - 200;
         for (let i = this.asteroids.length - 1; i >= 0; i--) {
-            if (this.asteroids[i].position.z < trailZ) {
-                const ast = this.asteroids[i];
-                this.scene.remove(ast);
-                ast.geometry.dispose();
-                ast.material.dispose();
+            const ast = this.asteroids[i];
+            
+            // Move
+            ast.mesh.position.add(ast.velocity.clone().multiplyScalar(dt));
+            
+            // Rotate
+            ast.mesh.rotation.x += ast.rotSpeed.x * dt;
+            ast.mesh.rotation.y += ast.rotSpeed.y * dt;
+            ast.mesh.rotation.z += ast.rotSpeed.z * dt;
+
+            // Cleanup behind (ignore interceptors to ensure they hit)
+            if (!ast.isInterceptor && ast.mesh.position.z < trailZ) {
+                this.scene.remove(ast.mesh);
+                ast.mesh.geometry.dispose();
+                ast.mesh.material.dispose();
                 this.asteroids.splice(i, 1);
             }
         }
-        
-        // Idle rotation
+    }
+    
+    checkCollisions(playerPos, playerRadius = 2.0) {
         for(const ast of this.asteroids) {
-            ast.rotation.x += dt * 0.05;
-            ast.rotation.z += dt * 0.05;
+            const dist = ast.mesh.position.distanceTo(playerPos);
+            // Generous hitbox for the asteroid (using its radius * scale)
+            // Assuming scale is roughly 1.0-2.0, average 1.5
+            const hitDist = (ast.radius * ast.mesh.scale.x * 0.9) + playerRadius;
+            if (dist < hitDist) {
+                return true;
+            }
         }
+        return false;
     }
     
     reset() {
         for(const ast of this.asteroids) {
-            this.scene.remove(ast);
-            ast.geometry.dispose();
-            ast.material.dispose();
+            this.scene.remove(ast.mesh);
+            ast.mesh.geometry.dispose();
+            ast.mesh.material.dispose();
         }
         this.asteroids = [];
         this.lastChunkZ = -100;

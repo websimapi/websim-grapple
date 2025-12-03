@@ -77,6 +77,7 @@ export class Game {
 
         // Explosion / crash state
         this.explosionTriggered = false;
+        this.interceptorSpawned = false;
     }
 
     addLights() {
@@ -144,6 +145,7 @@ export class Game {
         this.isRunning = true;
         this.isCrashing = false;
         this.explosionTriggered = false;
+        this.interceptorSpawned = false;
         this.gameOverScreen.classList.add('hidden');
         this.distanceTraveled = 0;
         this.clock = new THREE.Clock();
@@ -155,6 +157,7 @@ export class Game {
         this.isRunning = false;
         this.isCrashing = true;
         this.explosionTriggered = false;
+        this.interceptorSpawned = false;
         
         // Initial fall velocity: Preserve some forward speed, add downward force
         this.fallVelocity = this.car.direction.clone().multiplyScalar(20);
@@ -175,6 +178,20 @@ export class Game {
             // Tumble rotation
             this.car.mesh.rotation.x += 5 * dt;
             this.car.mesh.rotation.z += 3 * dt;
+
+            // Spawn Interceptor if falling deep enough
+            if (!this.interceptorSpawned && this.car.position.y < -5) {
+                this.spaceEnvironment.spawnInterceptor(this.car.position, this.fallVelocity);
+                this.interceptorSpawned = true;
+            }
+
+            // Check Collision with Asteroids
+            const hit = this.spaceEnvironment.checkCollisions(this.car.position);
+            
+            // Trigger explosion on hit OR failsafe depth
+            if (hit || this.car.position.y < -200) {
+                this.triggerExplosion();
+            }
         }
 
         // Camera follow
@@ -184,31 +201,30 @@ export class Game {
         const lerpSpeed = this.explosionTriggered ? dt * 2 : dt * 5;
         this.camera.position.lerp(targetCamPos, lerpSpeed);
         this.camera.lookAt(this.car.position);
+    }
 
-        // Hit the "void floor"
-        if (this.car.position.y < -50 && !this.explosionTriggered) {
-            this.explosionTriggered = true;
+    triggerExplosion() {
+        this.explosionTriggered = true;
 
-            // Spawn Explosion at current car position
-            const explosion = new Explosion(this.scene, this.car.position.clone());
-            this.explosions.push(explosion);
-            
-            // Hide car mesh as it exploded
-            this.car.hide();
+        // Spawn Explosion at current car position
+        const explosion = new Explosion(this.scene, this.car.position.clone());
+        this.explosions.push(explosion);
+        
+        // Hide car mesh as it exploded
+        this.car.hide();
 
-            // Play explosion sound (repurposed skidSound)
-            if (this.skidSound.buffer) {
-                if (this.skidSound.isPlaying) this.skidSound.stop();
-                this.skidSound.setVolume(1.0);
-                this.skidSound.play();
-            }
-
-            // Delay showing game over overlay so explosion is visible
-            setTimeout(() => {
-                this.showGameOverScreen();
-                this.isCrashing = false;
-            }, 2500);
+        // Play explosion sound (repurposed skidSound)
+        if (this.skidSound.buffer) {
+            if (this.skidSound.isPlaying) this.skidSound.stop();
+            this.skidSound.setVolume(1.0);
+            this.skidSound.play();
         }
+
+        // Delay showing game over overlay so explosion is visible
+        setTimeout(() => {
+            this.showGameOverScreen();
+            this.isCrashing = false;
+        }, 2500);
     }
 
     showGameOverScreen() {
