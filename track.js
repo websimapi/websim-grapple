@@ -111,7 +111,7 @@ export class TrackManager {
 
             const postPos = this.currentPos.clone();
             // Offset post slightly so it's on the corner, not center of road end
-            const turnOffset = perp.clone().multiplyScalar(-turnDir * (this.width / 2 + 2)); 
+            const turnOffset = perp.clone().multiplyScalar(turnDir * (this.width / 2 + 1)); 
             postPos.add(turnOffset);
 
             const post = new THREE.Mesh(this.postGeo, this.postMat);
