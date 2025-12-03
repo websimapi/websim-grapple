@@ -75,7 +75,7 @@ export class Car {
         // Geometry designed to be scaled along Z axis
         const ropeGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 8);
         ropeGeo.translate(0, 0.5, 0); // Pivot at bottom
-        ropeGeo.rotateX(-Math.PI / 2); // Align Y to Z
+        ropeGeo.rotateX(Math.PI / 2); // Align Y to Z
         
         const ropeMat = new THREE.MeshStandardMaterial({ 
             color: 0x00ffff,
