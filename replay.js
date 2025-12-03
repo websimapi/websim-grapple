@@ -12,6 +12,11 @@ export class ReplayRecorder {
     start() {
         if (this.isRecording) return;
         
+        if (!this.canvas.captureStream) {
+            console.warn('Canvas captureStream not supported');
+            return;
+        }
+
         try {
             this.chunks = [];
             

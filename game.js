@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { TrackManager } from './track.js';
 import { Car } from './car.js';
 import { Explosion, SpaceEnvironment } from './effects.js';
+import { ReplayRecorder } from './replay.js';
 
 export class Game {
     constructor() {
@@ -22,7 +23,10 @@ export class Game {
         this.cameraOffset = new THREE.Vector3(0, 20, -15); // Behind and above
 
         // Renderer
-        this.renderer = new THREE.WebGLRenderer({ antialias: false }); // Post-processing handles AA usually
+        this.renderer = new THREE.WebGLRenderer({ 
+            antialias: false,
+            preserveDrawingBuffer: true // Important for capturing canvas stream
+        }); 
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.renderer.setPixelRatio(window.devicePixelRatio);
         this.container.appendChild(this.renderer.domElement);
@@ -74,6 +78,9 @@ export class Game {
 
         // Audio
         this.setupAudio();
+
+        // Replay System
+        this.replayRecorder = new ReplayRecorder(this.renderer.domElement, this.listener);
 
         // Explosion / crash state
         this.explosionTriggered = false;
@@ -129,6 +136,11 @@ export class Game {
         }
         this.explosions = [];
 
+        // Stop any previous recording just in case
+        if (this.replayRecorder && this.replayRecorder.isRecording) {
+            this.replayRecorder.stop();
+        }
+
         // Re-add lights
         this.addLights();
 
@@ -149,6 +161,11 @@ export class Game {
         this.gameOverScreen.classList.add('hidden');
         this.distanceTraveled = 0;
         this.clock = new THREE.Clock();
+
+        // Start new recording
+        if (this.replayRecorder) {
+            this.replayRecorder.start();
+        }
 
         if (this.engineSound.buffer && !this.engineSound.isPlaying) this.engineSound.play();
     }
@@ -227,9 +244,19 @@ export class Game {
         }, 2500);
     }
 
-    showGameOverScreen() {
+    async showGameOverScreen() {
         this.gameOverScreen.classList.remove('hidden');
         this.finalScoreEl.innerText = `Distance: ${Math.floor(this.distanceTraveled)}m`;
+
+        // Stop recording and load replay
+        if (this.replayRecorder) {
+            const url = await this.replayRecorder.stop();
+            if (url) {
+                const video = document.getElementById('replay-video');
+                video.src = url;
+                video.play().catch(e => console.log('Replay autoplay blocked:', e));
+            }
+        }
     }
 
     onWindowResize() {
