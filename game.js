@@ -1,0 +1,168 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { TrackManager } from './track.js';
+import { Car } from './car.js';
+
+export class Game {
+    constructor() {
+        this.container = document.getElementById('game-container');
+        this.scoreEl = document.getElementById('score-display');
+        this.gameOverScreen = document.getElementById('game-over-screen');
+        this.finalScoreEl = document.getElementById('final-score');
+
+        this.scene = new THREE.Scene();
+        this.scene.fog = new THREE.FogExp2(0x050505, 0.015);
+
+        // Camera setup
+        this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        this.cameraOffset = new THREE.Vector3(0, 20, -15); // Behind and above
+
+        // Renderer
+        this.renderer = new THREE.WebGLRenderer({ antialias: false }); // Post-processing handles AA usually
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(window.devicePixelRatio);
+        this.container.appendChild(this.renderer.domElement);
+
+        // Post Processing (Bloom)
+        this.composer = new EffectComposer(this.renderer);
+        this.composer.addPass(new RenderPass(this.scene, this.camera));
+
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+        bloomPass.threshold = 0.1;
+        bloomPass.strength = 1.2; // Neon glow intensity
+        bloomPass.radius = 0.5;
+        this.composer.addPass(bloomPass);
+
+        // Lights
+        const ambientLight = new THREE.AmbientLight(0x404040, 2); 
+        this.scene.add(ambientLight);
+
+        // Input
+        this.input = { mouseDown: false };
+        window.addEventListener('mousedown', () => this.input.mouseDown = true);
+        window.addEventListener('mouseup', () => this.input.mouseDown = false);
+        window.addEventListener('touchstart', (e) => { e.preventDefault(); this.input.mouseDown = true; }, {passive: false});
+        window.addEventListener('touchend', (e) => { e.preventDefault(); this.input.mouseDown = false; });
+
+        // Resize
+        window.addEventListener('resize', () => this.onWindowResize());
+
+        // Game State
+        this.isRunning = false;
+        this.distanceTraveled = 0;
+
+        // Bindings
+        document.getElementById('restart-btn').addEventListener('click', () => this.reset());
+
+        // Audio
+        this.setupAudio();
+    }
+
+    setupAudio() {
+        this.listener = new THREE.AudioListener();
+        this.camera.add(this.listener);
+
+        const audioLoader = new THREE.AudioLoader();
+        this.engineSound = new THREE.Audio(this.listener);
+        this.grappleSound = new THREE.Audio(this.listener);
+        this.skidSound = new THREE.Audio(this.listener);
+
+        audioLoader.load('./sfx_engine.mp3', (buffer) => {
+            this.engineSound.setBuffer(buffer);
+            this.engineSound.setLoop(true);
+            this.engineSound.setVolume(0.3);
+        });
+        audioLoader.load('./sfx_grapple_shoot.mp3', (buffer) => {
+            this.grappleSound.setBuffer(buffer);
+            this.grappleSound.setVolume(0.5);
+        });
+        audioLoader.load('./sfx_skid.mp3', (buffer) => {
+            this.skidSound.setBuffer(buffer);
+            this.skidSound.setVolume(0.4);
+        });
+    }
+
+    start() {
+        this.reset();
+        this.loop();
+    }
+
+    reset() {
+        // Clear scene
+        while(this.scene.children.length > 0){ 
+            this.scene.remove(this.scene.children[0]); 
+        }
+        // Re-add lights
+        this.scene.add(new THREE.AmbientLight(0x404040, 2));
+
+        this.trackManager = new TrackManager(this.scene);
+        this.car = new Car(this.scene);
+
+        this.isRunning = true;
+        this.gameOverScreen.classList.add('hidden');
+        this.distanceTraveled = 0;
+        this.clock = new THREE.Clock();
+
+        if (this.engineSound.buffer && !this.engineSound.isPlaying) this.engineSound.play();
+    }
+
+    gameOver() {
+        this.isRunning = false;
+        this.gameOverScreen.classList.remove('hidden');
+        this.finalScoreEl.innerText = `Distance: ${Math.floor(this.distanceTraveled)}m`;
+        if (this.engineSound.isPlaying) this.engineSound.stop();
+        // Play skid sound
+        if (this.skidSound.buffer) this.skidSound.play();
+    }
+
+    onWindowResize() {
+        this.camera.aspect = window.innerWidth / window.innerHeight;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.composer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    loop() {
+        requestAnimationFrame(() => this.loop());
+
+        const dt = Math.min(this.clock.getDelta(), 0.1); // Cap dt
+
+        if (this.isRunning) {
+            // Update Logic
+            this.car.update(dt, this.input, this.trackManager);
+
+            // Check Track generation
+            const distToHead = this.car.position.distanceTo(this.trackManager.currentPos);
+            if (distToHead < 100) {
+                this.trackManager.generateNextSegment();
+            }
+
+            // Check collision/Off-road
+            if (!this.trackManager.isOnTrack(this.car.position)) {
+                this.gameOver();
+            }
+
+            // Update Score
+            this.distanceTraveled += this.car.speed * dt;
+            this.scoreEl.innerText = `DISTANCE: ${Math.floor(this.distanceTraveled)}m`;
+
+            // Camera Follow (Smooth)
+            // Target pos: car pos + offset rotated by car direction? 
+            // Or just overhead? "Top down" usually implies fixed orientation.
+            // Let's do fixed orientation top-down but following position.
+
+            const targetCamPos = this.car.position.clone().add(new THREE.Vector3(0, 30, 20)); // High angle looking down
+            this.camera.position.lerp(targetCamPos, dt * 5);
+            this.camera.lookAt(this.car.position);
+
+            // SFX Logic
+            if(this.car.isGrappling && !this.grappleSound.isPlaying && this.grappleSound.buffer) {
+                this.grappleSound.play();
+            }
+        }
+
+        this.composer.render();
+    }
+}
