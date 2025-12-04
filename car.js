@@ -200,7 +200,8 @@ export class Car {
         this.mesh.position.copy(this.position);
         
         // Apply Rotation (Smooth Slerp)
-        this.mesh.quaternion.slerp(targetQuat, dt * 10);
+        // Increased speed to reduce visual lag
+        this.mesh.quaternion.slerp(targetQuat, dt * 20);
     }
 
     fireGrapple(target) {

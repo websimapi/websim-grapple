@@ -247,7 +247,7 @@ export class SpaceEnvironment {
         
         // Create a deep starfield
         for(let i=0; i<count; i++) {
-            const r = 800 + Math.random() * 400; 
+            const r = 4000 + Math.random() * 4000; 
             const theta = Math.random() * Math.PI * 2;
             const phi = Math.acos(2 * Math.random() - 1);
             pos.push(
@@ -260,12 +260,13 @@ export class SpaceEnvironment {
         
         const mat = new THREE.PointsMaterial({
             color: 0xffffff,
-            size: 2.5,
-            sizeAttenuation: false,
+            size: 15.0, // Increased size for attenuation
+            sizeAttenuation: true, // Enable perspective scaling to reduce pixel flicker
             fog: false // Stars remain bright
         });
         
         this.stars = new THREE.Points(geo, mat);
+        this.stars.frustumCulled = false; 
         this.stars.renderOrder = -1; 
         this.scene.add(this.stars);
     }
@@ -410,8 +411,10 @@ export class SpaceEnvironment {
     }
 
     update(dt, cameraPos) {
-        // Infinite stars
+        // Subtle star drift; keep starfield static in world space to avoid jitter tied to camera movement
+        // We move the starfield container with the camera to simulate infinite distance (skybox effect)
         this.stars.position.copy(cameraPos);
+        this.stars.rotation.y += dt * 0.01;
 
         // Generate Asteroids ahead
         const leadZ = cameraPos.z + 300;

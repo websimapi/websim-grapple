@@ -19,8 +19,9 @@ export class Game {
         this.scene.fog = new THREE.FogExp2(0x050505, 0.002);
 
         // Camera setup
-        this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 12000);
         this.cameraOffset = new THREE.Vector3(0, 20, -15); // Behind and above
+        this.cameraLookAt = new THREE.Vector3(0, 0, 0);
 
         // Renderer
         this.renderer = new THREE.WebGLRenderer({ 
@@ -171,6 +172,10 @@ export class Game {
 
         this.trackManager = new TrackManager(this.scene);
         this.car = new Car(this.scene);
+        
+        // Reset camera smoothing
+        this.cameraLookAt.copy(this.car.position);
+        this.camera.position.copy(this.car.position).add(new THREE.Vector3(0, 30, 20));
 
         this.isRunning = true;
         this.isCrashing = false;
@@ -236,7 +241,9 @@ export class Game {
         // Slower camera follow during explosion for cinematic effect
         const lerpSpeed = this.explosionTriggered ? dt * 2 : dt * 3;
         this.camera.position.lerp(targetCamPos, lerpSpeed);
-        this.camera.lookAt(this.car.position);
+        
+        this.cameraLookAt.lerp(this.car.position, dt * 5);
+        this.camera.lookAt(this.cameraLookAt);
     }
 
     triggerExplosion() {
@@ -296,10 +303,6 @@ export class Game {
 
         const dt = Math.min(this.clock.getDelta(), 0.1); // Cap dt
 
-        if (this.spaceEnvironment) {
-            this.spaceEnvironment.update(dt, this.camera.position);
-        }
-
         // Update Explosions
         for (let i = this.explosions.length - 1; i >= 0; i--) {
             const exp = this.explosions[i];
@@ -329,14 +332,20 @@ export class Game {
             this.scoreEl.innerText = `DISTANCE: ${Math.floor(this.distanceTraveled)}m`;
             this.grappleScoreEl.innerText = `GRAPPLES: ${this.car.grappleCount}`;
 
-            // Camera Follow (Smooth)
-            // Target pos: car pos + offset rotated by car direction? 
-            // Or just overhead? "Top down" usually implies fixed orientation.
-            // Let's do fixed orientation top-down but following position.
-
-            const targetCamPos = this.car.position.clone().add(new THREE.Vector3(0, 30, 20)); // High angle looking down
-            this.camera.position.lerp(targetCamPos, dt * 5);
-            this.camera.lookAt(this.car.position);
+            // Camera Follow (Rigid X/Z to fix jitter)
+            // We only smooth the Y axis to dampen vertical bumps
+            const targetCamY = this.car.position.y + 30;
+            
+            this.camera.position.x = this.car.position.x;
+            this.camera.position.z = this.car.position.z + 20; // Fixed offset
+            this.camera.position.y = THREE.MathUtils.lerp(this.camera.position.y, targetCamY, dt * 5);
+            
+            // Look directly at car to prevent drift/jitter, but smooth Y look
+            this.cameraLookAt.x = this.car.position.x;
+            this.cameraLookAt.z = this.car.position.z;
+            this.cameraLookAt.y = THREE.MathUtils.lerp(this.cameraLookAt.y, this.car.position.y, dt * 10);
+            
+            this.camera.lookAt(this.cameraLookAt);
 
             // SFX Logic
             if(this.car.grappleState === 'FIRING' && !this.grappleSound.isPlaying && this.grappleSound.buffer) {
@@ -344,6 +353,10 @@ export class Game {
             }
         } else if (this.isCrashing) {
             this.updateCrash(dt);
+        }
+
+        if (this.spaceEnvironment) {
+            this.spaceEnvironment.update(dt, this.camera.position);
         }
 
         this.composer.render();
