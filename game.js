@@ -6,6 +6,9 @@ import { TrackManager } from './track.js';
 import { Car } from './car.js';
 import { Explosion, SpaceEnvironment } from './effects.js';
 import { ReplayRecorder } from './replay.js';
+import { InputManager } from './input_manager.js';
+import { AudioManager } from './audio_manager.js';
+import { CameraManager } from './camera_manager.js';
 
 export class Game {
     constructor() {
@@ -18,15 +21,14 @@ export class Game {
         this.scene = new THREE.Scene();
         this.scene.fog = new THREE.FogExp2(0x050505, 0.002);
 
-        // Camera setup
-        this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.5, 12000);
-        this.cameraOffset = new THREE.Vector3(0, 20, -15); // Behind and above
-        this.cameraLookAt = new THREE.Vector3(0, 0, 0);
+        // removed camera setup logic
+        this.cameraManager = new CameraManager();
+        this.camera = this.cameraManager.camera;
 
         // Renderer
         this.renderer = new THREE.WebGLRenderer({ 
             antialias: false,
-            preserveDrawingBuffer: true // Important for capturing canvas stream
+            preserveDrawingBuffer: true 
         }); 
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.renderer.setPixelRatio(window.devicePixelRatio);
@@ -38,7 +40,7 @@ export class Game {
 
         const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
         bloomPass.threshold = 0.1;
-        bloomPass.strength = 1.2; // Neon glow intensity
+        bloomPass.strength = 1.2; 
         bloomPass.radius = 0.5;
         this.composer.addPass(bloomPass);
 
@@ -46,24 +48,8 @@ export class Game {
         this.addLights();
 
         // Input
-        this.input = { mouseDown: false };
-        window.addEventListener('mousedown', () => this.input.mouseDown = true);
-        window.addEventListener('mouseup', () => this.input.mouseDown = false);
-        window.addEventListener('touchstart', (e) => { 
-            // Only capture touches on the game canvas/container so UI buttons still work
-            const target = e.target;
-            if (target === this.renderer.domElement || target.closest('#game-container')) {
-                e.preventDefault(); 
-                this.input.mouseDown = true; 
-            }
-        }, {passive: false});
-        window.addEventListener('touchend', (e) => { 
-            const target = e.target;
-            if (target === this.renderer.domElement || target.closest('#game-container')) {
-                e.preventDefault(); 
-                this.input.mouseDown = false; 
-            }
-        }, {passive: false});
+        // removed input event listeners
+        this.inputManager = new InputManager(this.renderer.domElement);
 
         // Resize
         window.addEventListener('resize', () => this.onWindowResize());
@@ -78,20 +64,24 @@ export class Game {
         document.getElementById('restart-btn').addEventListener('click', () => this.reset());
 
         // Audio
-        this.setupAudio();
+        // removed setupAudio() and local sound variables
+        this.audioManager = new AudioManager(this.camera);
 
         // Multiplayer / User Info
         this.room = new WebsimSocket();
         this.room.initialize();
 
         // Replay System
-        this.replayRecorder = new ReplayRecorder(this.renderer.domElement, this.listener);
+        // Updated to use listener from AudioManager
+        this.replayRecorder = new ReplayRecorder(this.renderer.domElement, this.audioManager.listener);
 
         // Explosion / crash state
         this.explosionTriggered = false;
         this.explosionTime = 0;
         this.interceptorSpawned = false;
     }
+
+    // removed setupAudio() {}
 
     addLights() {
         const ambientLight = new THREE.AmbientLight(0xffffff, 2.5);
@@ -106,35 +96,8 @@ export class Game {
         this.scene.add(dirLight);
     }
 
-    setupAudio() {
-        this.listener = new THREE.AudioListener();
-        this.camera.add(this.listener);
-
-        const audioLoader = new THREE.AudioLoader();
-        this.engineSound = new THREE.Audio(this.listener);
-        this.grappleSound = new THREE.Audio(this.listener);
-        this.skidSound = new THREE.Audio(this.listener);
-
-        audioLoader.load('./sfx_engine.mp3', (buffer) => {
-            this.engineSound.setBuffer(buffer);
-            this.engineSound.setLoop(true);
-            this.engineSound.setVolume(0.012);
-            if (this.isRunning && !this.engineSound.isPlaying) this.engineSound.play();
-        });
-        audioLoader.load('./sfx_grapple_shoot.mp3', (buffer) => {
-            this.grappleSound.setBuffer(buffer);
-            this.grappleSound.setVolume(0.5);
-        });
-        audioLoader.load('./sfx_skid.mp3', (buffer) => {
-            this.skidSound.setBuffer(buffer);
-            this.skidSound.setVolume(0.4);
-        });
-    }
-
     start() {
-        if (this.listener && this.listener.context.state === 'suspended') {
-            this.listener.context.resume();
-        }
+        this.audioManager.resumeContext();
         this.reset();
         this.loop();
     }
@@ -182,9 +145,9 @@ export class Game {
         this.trackManager = new TrackManager(this.scene);
         this.car = new Car(this.scene);
         
-        // Reset camera smoothing
-        this.cameraLookAt.copy(this.car.position);
-        this.camera.position.copy(this.car.position).add(new THREE.Vector3(0, 30, 20));
+        // Reset camera
+        // removed local camera reset logic
+        this.cameraManager.reset(this.car.position);
 
         this.isRunning = true;
         this.isCrashing = false;
@@ -194,15 +157,14 @@ export class Game {
         this.gameOverScreen.classList.add('hidden');
         this.distanceTraveled = 0;
         this.clock = new THREE.Clock();
-        this.zoomTarget = null;
-        this.zoomTransition = null;
+        // removed this.zoomTarget and this.zoomTransition
 
         // Start new recording
         if (this.replayRecorder) {
             this.replayRecorder.start();
         }
 
-        if (this.engineSound.buffer && !this.engineSound.isPlaying) this.engineSound.play();
+        this.audioManager.playEngine();
     }
 
     gameOver() {
@@ -215,7 +177,7 @@ export class Game {
         this.fallVelocity = this.car.direction.clone().multiplyScalar(20);
         this.fallVelocity.y = -10;
 
-        if (this.engineSound.isPlaying) this.engineSound.stop();
+        this.audioManager.stopEngine();
     }
 
     updateCrash(dt) {
@@ -247,86 +209,16 @@ export class Game {
         }
 
         // Camera follow logic
-        const timeSinceExplosion = this.explosionTriggered ? (this.clock.getElapsedTime() - this.explosionTime) : 0;
-        
-        // Wait 1.0 second before zooming out
-        const shouldZoomOut = this.explosionTriggered && timeSinceExplosion > 1.0;
-
-        if (shouldZoomOut) {
-            // Fade out fog for better visibility during zoom out
-            if (this.scene.fog.density > 0.00001) {
-                this.scene.fog.density = THREE.MathUtils.lerp(this.scene.fog.density, 0.0, dt * 2.0);
-            }
-
-            // Initialize smooth zoom transition
-            if (!this.zoomTransition) {
-                const bounds = this.trackManager.getTrackBounds();
-                let targetPos, targetLookAt;
-
-                if (bounds) {
-                    // Calculate view direction but enforce a high angle for better map visibility
-                    let viewDir = new THREE.Vector3().subVectors(this.camera.position, this.car.position).normalize();
-                    // Ensure we are looking down from above (bird's eye view bias)
-                    if (viewDir.y < 0.6) {
-                        viewDir.y = 0.6;
-                        viewDir.normalize();
-                    }
-                    
-                    // Determine distance needed to see the whole map
-                    // Increased multiplier for safety on large maps
-                    const dist = Math.max(bounds.maxDim * 2.5, 1000);
-                    
-                    targetPos = bounds.center.clone().add(viewDir.multiplyScalar(dist));
-                    targetLookAt = bounds.center;
-                } else {
-                    // Fallback
-                    targetPos = this.car.position.clone().add(new THREE.Vector3(0, 600, 600));
-                    targetLookAt = this.car.position;
-                }
-
-                this.zoomTransition = {
-                    startPos: this.camera.position.clone(),
-                    startLookAt: this.cameraLookAt.clone(),
-                    targetPos: targetPos,
-                    targetLookAt: targetLookAt,
-                    startTime: this.clock.getElapsedTime(),
-                    duration: 4.0 // 4 seconds for a fluid cinematic movement
-                };
-            }
-
-            // Perform Interpolation
-            const now = this.clock.getElapsedTime();
-            const elapsed = now - this.zoomTransition.startTime;
-            const progress = Math.min(elapsed / this.zoomTransition.duration, 1.0);
-            
-            // Smootherstep for "start slow, accelerate, decelerate"
-            const t = THREE.MathUtils.smootherstep(progress, 0, 1);
-
-            this.camera.position.lerpVectors(this.zoomTransition.startPos, this.zoomTransition.targetPos, t);
-            this.cameraLookAt.lerpVectors(this.zoomTransition.startLookAt, this.zoomTransition.targetLookAt, t);
-            this.camera.lookAt(this.cameraLookAt);
-
-        } else {
-            // Pre-zoom behavior (falling or waiting)
-            const targetCamPos = this.car.position.clone().add(new THREE.Vector3(0, 60, 40));
-            const targetLookAt = this.car.position;
-
-            let posLerpFactor, lookLerpFactor;
-
-            if (this.explosionTriggered) {
-                // During wait: stabilize camera slowly
-                posLerpFactor = dt * 0.5;
-                lookLerpFactor = dt * 2.0;
-            } else {
-                // Falling: move fast
-                posLerpFactor = dt * 3.0;
-                lookLerpFactor = dt * 5.0;
-            }
-
-            this.camera.position.lerp(targetCamPos, posLerpFactor);
-            this.cameraLookAt.lerp(targetLookAt, lookLerpFactor);
-            this.camera.lookAt(this.cameraLookAt);
-        }
+        // removed inline camera crash zoom logic
+        this.cameraManager.updateCrashZoom(
+            dt, 
+            this.car.position, 
+            this.explosionTriggered, 
+            this.explosionTime, 
+            this.clock, 
+            this.trackManager,
+            this.scene
+        );
     }
 
     triggerExplosion() {
@@ -341,16 +233,11 @@ export class Game {
         this.car.hide();
 
         // Play explosion sound (repurposed skidSound)
-        if (this.skidSound.buffer) {
-            if (this.skidSound.isPlaying) this.skidSound.stop();
-            this.skidSound.setVolume(1.0);
-            this.skidSound.play();
-        }
+        this.audioManager.playSkid(true);
 
         // Delay showing game over overlay so explosion is visible
         setTimeout(() => {
             this.showGameOverScreen();
-            // Keep isCrashing true so camera animation (zoom out) continues behind the UI
         }, 5500);
     }
 
@@ -363,14 +250,11 @@ export class Game {
             const recording = await this.replayRecorder.stop();
             if (recording) {
                 const { blob, url } = recording;
-                // Check if the game over screen is still active before playing
-                // (Prevents video from starting if user clicked retry during processing)
                 if (!this.gameOverScreen.classList.contains('hidden')) {
                     const video = document.getElementById('replay-video');
                     video.src = url;
                     video.play().catch(e => console.log('Replay autoplay blocked:', e));
 
-                    // Post High Score
                     this.postHighScore(blob, url);
                 } else {
                     URL.revokeObjectURL(url);
@@ -381,7 +265,6 @@ export class Game {
 
     async postHighScore(blob, blobUrl) {
         try {
-            // Get User Info
             let username = "Guest";
             let userid = "guest";
             
@@ -395,7 +278,6 @@ export class Game {
                 }
             }
 
-            // Upload Replay to get a public URL
             let replayUrl = null;
             if (window.websim && window.websim.upload) {
                 try {
@@ -424,8 +306,7 @@ export class Game {
     }
 
     onWindowResize() {
-        this.camera.aspect = window.innerWidth / window.innerHeight;
-        this.camera.updateProjectionMatrix();
+        this.cameraManager.resize(window.innerWidth, window.innerHeight);
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.composer.setSize(window.innerWidth, window.innerHeight);
     }
@@ -433,7 +314,7 @@ export class Game {
     loop() {
         requestAnimationFrame(() => this.loop());
 
-        const dt = Math.min(this.clock.getDelta(), 0.1); // Cap dt
+        const dt = Math.min(this.clock.getDelta(), 0.1); 
 
         // Update Explosions
         for (let i = this.explosions.length - 1; i >= 0; i--) {
@@ -446,7 +327,7 @@ export class Game {
 
         if (this.isRunning) {
             // Update Logic
-            this.car.update(dt, this.input, this.trackManager);
+            this.car.update(dt, this.inputManager, this.trackManager);
 
             // Check Track generation
             const distToHead = this.car.position.distanceTo(this.trackManager.currentPos);
@@ -464,24 +345,13 @@ export class Game {
             this.scoreEl.innerText = `DISTANCE: ${Math.floor(this.distanceTraveled)}m`;
             this.grappleScoreEl.innerText = `GRAPPLES: ${this.car.grappleCount}`;
 
-            // Camera Follow (Rigid X/Z to fix jitter)
-            // We only smooth the Y axis to dampen vertical bumps
-            const targetCamY = this.car.position.y + 30;
-            
-            this.camera.position.x = this.car.position.x;
-            this.camera.position.z = this.car.position.z + 20; // Fixed offset
-            this.camera.position.y = THREE.MathUtils.lerp(this.camera.position.y, targetCamY, dt * 5);
-            
-            // Look directly at car to prevent drift/jitter, but smooth Y look
-            this.cameraLookAt.x = this.car.position.x;
-            this.cameraLookAt.z = this.car.position.z;
-            this.cameraLookAt.y = THREE.MathUtils.lerp(this.cameraLookAt.y, this.car.position.y, dt * 10);
-            
-            this.camera.lookAt(this.cameraLookAt);
+            // Camera Follow
+            // removed inline camera follow logic
+            this.cameraManager.updateFollow(this.car.position, dt);
 
             // SFX Logic
-            if(this.car.grappleState === 'FIRING' && !this.grappleSound.isPlaying && this.grappleSound.buffer) {
-                this.grappleSound.play();
+            if(this.car.grappleState === 'FIRING') {
+                this.audioManager.playGrapple();
             }
         } else if (this.isCrashing) {
             this.updateCrash(dt);
