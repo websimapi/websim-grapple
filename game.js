@@ -85,6 +85,7 @@ export class Game {
 
         // Explosion / crash state
         this.explosionTriggered = false;
+        this.explosionTime = 0;
         this.interceptorSpawned = false;
     }
 
@@ -139,6 +140,10 @@ export class Game {
         while(this.scene.children.length > 0){ 
             this.scene.remove(this.scene.children[0]); 
         }
+
+        // Reset fog density
+        if (this.scene.fog) this.scene.fog.density = 0.002;
+
         this.explosions = [];
 
         // Cleanup previous replay video
@@ -180,10 +185,13 @@ export class Game {
         this.isRunning = true;
         this.isCrashing = false;
         this.explosionTriggered = false;
+        this.explosionTime = 0;
         this.interceptorSpawned = false;
         this.gameOverScreen.classList.add('hidden');
         this.distanceTraveled = 0;
         this.clock = new THREE.Clock();
+        this.zoomTarget = null;
+        this.zoomTransition = null;
 
         // Start new recording
         if (this.replayRecorder) {
@@ -234,20 +242,92 @@ export class Game {
             }
         }
 
-        // Camera follow
-        // Pull back further to show the fall and surroundings (asteroids)
-        const targetCamPos = this.car.position.clone().add(new THREE.Vector3(0, 60, 40));
+        // Camera follow logic
+        const timeSinceExplosion = this.explosionTriggered ? (this.clock.getElapsedTime() - this.explosionTime) : 0;
         
-        // Slower camera follow during explosion for cinematic effect
-        const lerpSpeed = this.explosionTriggered ? dt * 2 : dt * 3;
-        this.camera.position.lerp(targetCamPos, lerpSpeed);
-        
-        this.cameraLookAt.lerp(this.car.position, dt * 5);
-        this.camera.lookAt(this.cameraLookAt);
+        // Wait 1.0 second before zooming out
+        const shouldZoomOut = this.explosionTriggered && timeSinceExplosion > 1.0;
+
+        if (shouldZoomOut) {
+            // Fade out fog for better visibility during zoom out
+            if (this.scene.fog.density > 0.00001) {
+                this.scene.fog.density = THREE.MathUtils.lerp(this.scene.fog.density, 0.0, dt * 2.0);
+            }
+
+            // Initialize smooth zoom transition
+            if (!this.zoomTransition) {
+                const bounds = this.trackManager.getTrackBounds();
+                let targetPos, targetLookAt;
+
+                if (bounds) {
+                    // Calculate view direction but enforce a high angle for better map visibility
+                    let viewDir = new THREE.Vector3().subVectors(this.camera.position, this.car.position).normalize();
+                    // Ensure we are looking down from above (bird's eye view bias)
+                    if (viewDir.y < 0.6) {
+                        viewDir.y = 0.6;
+                        viewDir.normalize();
+                    }
+                    
+                    // Determine distance needed to see the whole map
+                    // Increased multiplier for safety on large maps
+                    const dist = Math.max(bounds.maxDim * 2.5, 1000);
+                    
+                    targetPos = bounds.center.clone().add(viewDir.multiplyScalar(dist));
+                    targetLookAt = bounds.center;
+                } else {
+                    // Fallback
+                    targetPos = this.car.position.clone().add(new THREE.Vector3(0, 600, 600));
+                    targetLookAt = this.car.position;
+                }
+
+                this.zoomTransition = {
+                    startPos: this.camera.position.clone(),
+                    startLookAt: this.cameraLookAt.clone(),
+                    targetPos: targetPos,
+                    targetLookAt: targetLookAt,
+                    startTime: this.clock.getElapsedTime(),
+                    duration: 4.0 // 4 seconds for a fluid cinematic movement
+                };
+            }
+
+            // Perform Interpolation
+            const now = this.clock.getElapsedTime();
+            const elapsed = now - this.zoomTransition.startTime;
+            const progress = Math.min(elapsed / this.zoomTransition.duration, 1.0);
+            
+            // Smootherstep for "start slow, accelerate, decelerate"
+            const t = THREE.MathUtils.smootherstep(progress, 0, 1);
+
+            this.camera.position.lerpVectors(this.zoomTransition.startPos, this.zoomTransition.targetPos, t);
+            this.cameraLookAt.lerpVectors(this.zoomTransition.startLookAt, this.zoomTransition.targetLookAt, t);
+            this.camera.lookAt(this.cameraLookAt);
+
+        } else {
+            // Pre-zoom behavior (falling or waiting)
+            const targetCamPos = this.car.position.clone().add(new THREE.Vector3(0, 60, 40));
+            const targetLookAt = this.car.position;
+
+            let posLerpFactor, lookLerpFactor;
+
+            if (this.explosionTriggered) {
+                // During wait: stabilize camera slowly
+                posLerpFactor = dt * 0.5;
+                lookLerpFactor = dt * 2.0;
+            } else {
+                // Falling: move fast
+                posLerpFactor = dt * 3.0;
+                lookLerpFactor = dt * 5.0;
+            }
+
+            this.camera.position.lerp(targetCamPos, posLerpFactor);
+            this.cameraLookAt.lerp(targetLookAt, lookLerpFactor);
+            this.camera.lookAt(this.cameraLookAt);
+        }
     }
 
     triggerExplosion() {
         this.explosionTriggered = true;
+        this.explosionTime = this.clock.getElapsedTime();
 
         // Spawn Explosion at current car position
         const explosion = new Explosion(this.scene, this.car.position.clone());
@@ -266,8 +346,8 @@ export class Game {
         // Delay showing game over overlay so explosion is visible
         setTimeout(() => {
             this.showGameOverScreen();
-            this.isCrashing = false;
-        }, 2500);
+            // Keep isCrashing true so camera animation (zoom out) continues behind the UI
+        }, 5500);
     }
 
     async showGameOverScreen() {
