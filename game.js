@@ -80,6 +80,10 @@ export class Game {
         // Audio
         this.setupAudio();
 
+        // Multiplayer / User Info
+        this.room = new WebsimSocket();
+        this.room.initialize();
+
         // Replay System
         this.replayRecorder = new ReplayRecorder(this.renderer.domElement, this.listener);
 
@@ -160,8 +164,8 @@ export class Game {
 
         // Stop any previous recording just in case
         if (this.replayRecorder && this.replayRecorder.isRecording) {
-            this.replayRecorder.stop().then(url => {
-                if (url) URL.revokeObjectURL(url);
+            this.replayRecorder.stop().then(result => {
+                if (result && result.url) URL.revokeObjectURL(result.url);
             });
         }
 
@@ -356,18 +360,66 @@ export class Game {
 
         // Stop recording and load replay
         if (this.replayRecorder) {
-            const url = await this.replayRecorder.stop();
-            if (url) {
+            const recording = await this.replayRecorder.stop();
+            if (recording) {
+                const { blob, url } = recording;
                 // Check if the game over screen is still active before playing
                 // (Prevents video from starting if user clicked retry during processing)
                 if (!this.gameOverScreen.classList.contains('hidden')) {
                     const video = document.getElementById('replay-video');
                     video.src = url;
                     video.play().catch(e => console.log('Replay autoplay blocked:', e));
+
+                    // Post High Score
+                    this.postHighScore(blob, url);
                 } else {
                     URL.revokeObjectURL(url);
                 }
             }
+        }
+    }
+
+    async postHighScore(blob, blobUrl) {
+        try {
+            // Get User Info
+            let username = "Guest";
+            let userid = "guest";
+            
+            if (this.room && this.room.clientId && this.room.peers) {
+                const p = this.room.peers[this.room.clientId];
+                if (p) {
+                    username = p.username || "Guest";
+                    userid = p.id || this.room.clientId;
+                } else {
+                    userid = this.room.clientId;
+                }
+            }
+
+            // Upload Replay to get a public URL
+            let replayUrl = null;
+            if (window.websim && window.websim.upload) {
+                try {
+                    const file = new File([blob], `grapple_replay_${Date.now()}.webm`, { type: 'video/webm' });
+                    replayUrl = await window.websim.upload(file);
+                } catch(e) {
+                    console.error("Replay upload failed:", e);
+                }
+            }
+
+            const message = {
+                userid: userid,
+                username: username,
+                score: this.car.grappleCount,
+                replay: replayUrl || ""
+            };
+
+            if (window.parent) {
+                window.parent.postMessage(message, '*');
+                console.log("High Score Posted:", message);
+            }
+
+        } catch (e) {
+            console.error("Error posting high score:", e);
         }
     }
 
