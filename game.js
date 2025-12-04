@@ -291,7 +291,7 @@ export class Game {
             const message = {
                 userid: userid,
                 username: username,
-                score: this.car.grappleCount,
+                score: [Math.floor(this.distanceTraveled), this.car.grappleCount],
                 replay: replayUrl || ""
             };
 
