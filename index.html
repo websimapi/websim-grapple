@@ -15,27 +15,29 @@
     </script>
 </head>
 <body>
-    <div id="game-container"></div>
-    
-    <div id="ui-layer">
-        <div id="score-display">DISTANCE: 0m</div>
-        <div id="grapple-display">GRAPPLES: 0</div>
-        <div id="instruction">HOLD CLICK TO GRAPPLE</div>
-    </div>
-
-    <div id="start-screen">
-        <h1>GRAPPLE</h1>
-        <p class="subtitle">CYBERPUNK DRIFT</p>
-        <button id="start-btn">PLAY</button>
-    </div>
-
-    <div id="game-over-screen" class="hidden">
-        <h1>WIPEOUT</h1>
-        <p id="final-score">Distance: 0m</p>
-        <div id="replay-container">
-            <video id="replay-video" controls playsinline loop></video>
+    <div id="player-root">
+        <div id="game-container"></div>
+        
+        <div id="ui-layer">
+            <div id="score-display">DISTANCE: 0m</div>
+            <div id="grapple-display">GRAPPLES: 0</div>
+            <div id="instruction">HOLD CLICK TO GRAPPLE</div>
         </div>
-        <button id="restart-btn">RETRY</button>
+
+        <div id="start-screen">
+            <h1>GRAPPLE</h1>
+            <p class="subtitle">CYBERPUNK DRIFT</p>
+            <button id="start-btn">PLAY</button>
+        </div>
+
+        <div id="game-over-screen" class="hidden">
+            <h1>WIPEOUT</h1>
+            <p id="final-score">Distance: 0m</p>
+            <div id="replay-container">
+                <video id="replay-video" controls playsinline loop></video>
+            </div>
+            <button id="restart-btn">RETRY</button>
+        </div>
     </div>
 
     <script type="module" src="./main.js"></script>
