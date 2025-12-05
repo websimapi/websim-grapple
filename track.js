@@ -19,6 +19,8 @@ export class TrackManager {
         this.currentDir = new THREE.Vector3(0, 0, 1); // Moving +Z (Horizontal heading)
         this.segmentLength = 50;
 
+        this.segmentHistory = []; // Store generation parameters for replay
+
         // Build initial straight
         this.addSegment({ type: 'straight', length: 80, slope: 0 });
         this.generateNextSegment();
@@ -28,6 +30,9 @@ export class TrackManager {
     }
 
     addSegment(params) {
+        // Store for history/replay
+        this.segmentHistory.push(params);
+
         const { type, length = 50, turnDir = 1, angle = Math.PI / 2, slope = 0 } = params;
 
         // Calculate dimensions based on slope
@@ -115,6 +120,34 @@ export class TrackManager {
             // Move to edge of corner in new direction
             this.currentPos.add(this.currentDir.clone().multiplyScalar(this.width / 2));
         }
+    }
+
+    rebuildFromHistory(history) {
+        // Clear existing
+        this.clear();
+        
+        // Reset State
+        this.currentPos.set(0, 0, 0);
+        this.currentDir.set(0, 0, 1);
+        this.segmentHistory = []; // addSegment will repopulate this matches playback
+
+        // Rebuild
+        for(const params of history) {
+            this.addSegment(params);
+        }
+    }
+
+    clear() {
+        for(const seg of this.segments) {
+            this.scene.remove(seg.mesh);
+            if (seg.mesh.geometry) seg.mesh.geometry.dispose();
+        }
+        for(const p of this.posts) {
+            this.scene.remove(p.mesh);
+            if (p.mesh.geometry) p.mesh.geometry.dispose();
+        }
+        this.segments = [];
+        this.posts = [];
     }
 
     addPost(centerPos, turnDir) {

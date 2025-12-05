@@ -44,6 +44,114 @@ export class Car {
         this.grappleRope.visible = false;
     }
 
+    // --- REPLAY SYSTEM ---
+
+    getFrameData() {
+        // Returns compact array: 
+        // [px, py, pz, qx, qy, qz, qw, hx, hy, hz, stateIndex]
+        const p = this.position;
+        const q = this.mesh.quaternion;
+        const h = this.hookPosition;
+        
+        // Map state to int for compactness
+        let s = 0;
+        if (this.grappleState === 'FIRING') s = 1;
+        else if (this.grappleState === 'ATTACHED') s = 2;
+        else if (this.grappleState === 'RETRACTING') s = 3;
+
+        // Rounding to 3 decimals to save space if this goes to JSON string
+        return [
+            Number(p.x.toFixed(3)), Number(p.y.toFixed(3)), Number(p.z.toFixed(3)),
+            Number(q.x.toFixed(4)), Number(q.y.toFixed(4)), Number(q.z.toFixed(4)), Number(q.w.toFixed(4)),
+            Number(h.x.toFixed(3)), Number(h.y.toFixed(3)), Number(h.z.toFixed(3)),
+            s
+        ];
+    }
+
+    applyFrameData(data) {
+        // Restore State
+        this.position.set(data[0], data[1], data[2]);
+        this.mesh.position.copy(this.position);
+        
+        this.mesh.quaternion.set(data[3], data[4], data[5], data[6]);
+        
+        this.hookPosition.set(data[7], data[8], data[9]);
+        
+        const s = data[10];
+        this.setGrappleStateFromIndex(s);
+
+        // Update Visuals manually
+        this.updateGrappleVisuals();
+    }
+
+    applyInterpolatedFrame(dataA, dataB, t) {
+        // Position
+        this.position.lerpVectors(
+            new THREE.Vector3(dataA[0], dataA[1], dataA[2]),
+            new THREE.Vector3(dataB[0], dataB[1], dataB[2]),
+            t
+        );
+        this.mesh.position.copy(this.position);
+
+        // Quaternion
+        const qA = new THREE.Quaternion(dataA[3], dataA[4], dataA[5], dataA[6]);
+        const qB = new THREE.Quaternion(dataB[3], dataB[4], dataB[5], dataB[6]);
+        this.mesh.quaternion.slerpQuaternions(qA, qB, t);
+
+        // Hook Position
+        const hA = new THREE.Vector3(dataA[7], dataA[8], dataA[9]);
+        const hB = new THREE.Vector3(dataB[7], dataB[8], dataB[9]);
+        this.hookPosition.lerpVectors(hA, hB, t);
+
+        // State Logic: Ensure rope is visible during transitions to/from IDLE
+        const sA = dataA[10];
+        const sB = dataB[10];
+        
+        // If either state is non-idle, show the grapple (prevent flickering)
+        if (sA !== 0 || sB !== 0) {
+            // Prioritize the active state
+            const activeState = sB !== 0 ? sB : sA;
+            this.setGrappleStateFromIndex(activeState);
+        } else {
+            this.setGrappleStateFromIndex(0);
+        }
+
+        this.updateGrappleVisuals();
+    }
+
+    setGrappleStateFromIndex(s) {
+        if (s === 0) this.grappleState = 'IDLE';
+        else if (s === 1) this.grappleState = 'FIRING';
+        else if (s === 2) this.grappleState = 'ATTACHED';
+        else if (s === 3) this.grappleState = 'RETRACTING';
+    }
+
+    updateGrappleVisuals() {
+        if (this.grappleState === 'IDLE') {
+            this.hookMesh.visible = false;
+            this.grappleRope.visible = false;
+            return;
+        }
+
+        this.hookMesh.visible = true;
+        this.grappleRope.visible = true;
+
+        const startPos = this.position.clone();
+        startPos.y += 0.8; // Car roof
+        
+        const endPos = this.hookPosition.clone();
+        const dist = startPos.distanceTo(endPos);
+        
+        // Rope
+        this.grappleRope.position.copy(startPos);
+        this.grappleRope.lookAt(endPos);
+        this.grappleRope.scale.set(1, 1, dist);
+
+        // Hook
+        this.hookMesh.position.copy(endPos);
+        this.hookMesh.lookAt(startPos); // Look back at car
+    }
+
     update(dt, input, trackManager) {
         // 1. Input & State Management
         const grappleInfo = trackManager.getNearestPost(this.position);
@@ -269,7 +377,7 @@ export class Car {
             // We want the rope to start at the car's roof/grapple point and end at the hook
             
             const startPos = this.position.clone();
-            startPos.y += 0.8; // Car roof height
+            startPos.y += 0.8; // Car roof
             
             const endPos = this.hookPosition.clone();
             const dist = startPos.distanceTo(endPos);

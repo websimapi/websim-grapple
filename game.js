@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { TrackManager } from './track.js';
 import { Car } from './car.js';
 import { Explosion, SpaceEnvironment } from './effects.js';
-import { ReplayRecorder } from './replay.js';
+import { ActionRecorder, ReplaySystem } from './replay.js';
 import { InputManager } from './input_manager.js';
 import { AudioManager } from './audio_manager.js';
 import { CameraManager } from './camera_manager.js';
@@ -17,6 +17,7 @@ export class Game {
         this.grappleScoreEl = document.getElementById('grapple-display');
         this.gameOverScreen = document.getElementById('game-over-screen');
         this.finalScoreEl = document.getElementById('final-score');
+        this.uiLayer = document.getElementById('ui-layer');
 
         this.scene = new THREE.Scene();
         this.scene.fog = new THREE.FogExp2(0x050505, 0.002);
@@ -55,6 +56,7 @@ export class Game {
         window.addEventListener('resize', () => this.onWindowResize());
 
         // Game State
+        this.loopStarted = false;
         this.isRunning = false;
         this.isCrashing = false;
         this.distanceTraveled = 0;
@@ -72,13 +74,55 @@ export class Game {
         this.room.initialize();
 
         // Replay System
-        // Updated to use listener from AudioManager
-        this.replayRecorder = new ReplayRecorder(this.renderer.domElement, this.audioManager.listener);
+        // Updated to use deterministic JSON recording
+        this.recorder = new ActionRecorder();
+        this.replaySystem = null; // Initialized in start() or constructor if dependencies ready
 
         // Explosion / crash state
         this.explosionTriggered = false;
         this.explosionTime = 0;
         this.interceptorSpawned = false;
+
+        // Render / replay UI refs
+        this.renderOverlay = document.getElementById('render-start-screen');
+        this.renderPlayBtn = document.getElementById('play-render-btn');
+        this.replayLoaded = false;
+
+        // Listen for external render commands
+        window.addEventListener('message', (event) => {
+            if (event.data && event.data.render) {
+                this.loadReplayFromURL(event.data.render);
+            }
+        });
+
+        // Detect render-mode from URL
+        this.isRenderMode = !!new URLSearchParams(window.location.search).get('render');
+        if (this.isRenderMode) {
+            const toggleHandler = (e) => {
+                // Only toggle when a replay is active
+                if (this.isReplaying && this.replaySystem) {
+                    if (this.replaySystem.isPlaying) {
+                        // Pause and show overlay play button
+                        this.replaySystem.isPlaying = false;
+                        if (this.renderOverlay) {
+                            this.renderOverlay.classList.remove('hidden');
+                            this.renderOverlay.style.display = 'flex';
+                        }
+                    } else {
+                        // Resume from current frame and hide overlay
+                        this.replaySystem.isPlaying = true;
+                        if (this.renderOverlay) {
+                            this.renderOverlay.classList.add('hidden');
+                        }
+                    }
+                }
+            };
+            this.renderer.domElement.addEventListener('click', toggleHandler);
+            this.renderer.domElement.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                toggleHandler(e);
+            }, { passive: false });
+        }
     }
 
     // removed setupAudio() {}
@@ -98,8 +142,9 @@ export class Game {
 
     start() {
         this.audioManager.resumeContext();
+        if (this.uiLayer) this.uiLayer.style.display = 'block';
         this.reset();
-        this.loop();
+        if (!this.loopStarted) this.loop();
     }
 
     reset() {
@@ -126,10 +171,8 @@ export class Game {
         }
 
         // Stop any previous recording just in case
-        if (this.replayRecorder && this.replayRecorder.isRecording) {
-            this.replayRecorder.stop().then(result => {
-                if (result && result.url) URL.revokeObjectURL(result.url);
-            });
+        if (this.recorder && this.recorder.isRecording) {
+            this.recorder.stop();
         }
 
         // Re-add lights
@@ -144,12 +187,14 @@ export class Game {
 
         this.trackManager = new TrackManager(this.scene);
         this.car = new Car(this.scene);
+        this.replaySystem = new ReplaySystem(this.car, this.trackManager, this.cameraManager, this.scene, this.spaceEnvironment, this.audioManager);
         
         // Reset camera
         // removed local camera reset logic
         this.cameraManager.reset(this.car.position);
 
         this.isRunning = true;
+        this.isReplaying = false; // New Mode
         this.isCrashing = false;
         this.explosionTriggered = false;
         this.explosionTime = 0;
@@ -160,10 +205,9 @@ export class Game {
         // removed this.zoomTarget and this.zoomTransition
 
         // Start new recording
-        if (this.replayRecorder) {
-            this.replayRecorder.start();
-        }
+        this.recorder.start(this.trackManager);
 
+        this.activeInterceptor = null;
         this.audioManager.playEngine();
     }
 
@@ -176,6 +220,10 @@ export class Game {
         // Initial fall velocity: Preserve some forward speed, add downward force
         this.fallVelocity = this.car.direction.clone().multiplyScalar(20);
         this.fallVelocity.y = -10;
+
+        // Force detach grapple so it doesn't look weird during fall in replay
+        this.car.grappleState = 'IDLE';
+        this.car.updateGrappleVisuals();
 
         this.audioManager.stopEngine();
     }
@@ -195,7 +243,9 @@ export class Game {
 
             // Spawn Interceptor if falling deep enough
             if (!this.interceptorSpawned && this.car.position.y < -5) {
-                this.spaceEnvironment.spawnInterceptor(this.car.position, this.fallVelocity);
+                const asteroid = this.spaceEnvironment.spawnInterceptor(this.car.position, this.fallVelocity);
+                this.activeInterceptor = asteroid;
+                this.recorder.recordInterceptor(asteroid.mesh.position, asteroid.velocity);
                 this.interceptorSpawned = true;
             }
 
@@ -209,13 +259,13 @@ export class Game {
         }
 
         // Camera follow logic
-        // removed inline camera crash zoom logic
+        const timeSinceExplosion = this.explosionTriggered ? (this.clock.getElapsedTime() - this.explosionTime) : 0;
+        
         this.cameraManager.updateCrashZoom(
             dt, 
             this.car.position, 
             this.explosionTriggered, 
-            this.explosionTime, 
-            this.clock, 
+            timeSinceExplosion, 
             this.trackManager,
             this.scene
         );
@@ -224,6 +274,9 @@ export class Game {
     triggerExplosion() {
         this.explosionTriggered = true;
         this.explosionTime = this.clock.getElapsedTime();
+
+        // Mark in recorder
+        this.recorder.markExplosion();
 
         // Spawn Explosion at current car position
         const explosion = new Explosion(this.scene, this.car.position.clone());
@@ -238,32 +291,80 @@ export class Game {
         // Delay showing game over overlay so explosion is visible
         setTimeout(() => {
             this.showGameOverScreen();
-        }, 5500);
+        }, 5000); // Allow for full zoom out
     }
 
     async showGameOverScreen() {
         this.gameOverScreen.classList.remove('hidden');
         this.finalScoreEl.innerText = `Distance: ${Math.floor(this.distanceTraveled)}m`;
 
-        // Stop recording and load replay
-        if (this.replayRecorder) {
-            const recording = await this.replayRecorder.stop();
-            if (recording) {
-                const { blob, url } = recording;
-                if (!this.gameOverScreen.classList.contains('hidden')) {
-                    const video = document.getElementById('replay-video');
-                    video.src = url;
-                    video.play().catch(e => console.log('Replay autoplay blocked:', e));
+        // Stop recording
+        const replayData = this.recorder.stop(this.trackManager);
+        
+        // Send High Score (Async upload)
+        this.postHighScore(replayData);
 
-                    this.postHighScore(blob, url);
-                } else {
-                    URL.revokeObjectURL(url);
-                }
-            }
+        // Start Background Replay
+        this.startBackgroundReplay(replayData);
+    }
+
+    async loadReplayFromURL(url) {
+        try {
+            this.audioManager.resumeContext();
+            console.log("Loading replay from:", url);
+            const response = await fetch(url);
+            if (!response.ok) throw new Error("Network response was not ok");
+            const data = await response.json();
+
+            // Force reset to clear any current game state and setup scene
+            this.reset();
+            this.isRunning = false; // Stop game loop immediately, we only want replay
+            
+            // Hide UI elements
+            const startScreen = document.getElementById('start-screen');
+            if (startScreen) startScreen.classList.add('hidden');
+            this.gameOverScreen.classList.add('hidden');
+            if (this.uiLayer) this.uiLayer.style.display = 'none';
+
+            this.startBackgroundReplay(data);
+            this.replayLoaded = true;
+
+            // Ensure loop is running if triggered from URL (bypassing start screen)
+            if (!this.loopStarted) this.loop();
+
+        } catch (e) {
+            console.error("Failed to load replay:", e);
         }
     }
 
-    async postHighScore(blob, blobUrl) {
+    startBackgroundReplay(data) {
+        this.isCrashing = false;
+        this.isRunning = false;
+        this.isReplaying = true;
+        
+        // Reset effects
+        while(this.explosions.length > 0) {
+            const exp = this.explosions.pop();
+            this.scene.remove(exp.mesh);
+            this.scene.remove(exp.light);
+        }
+        this.car.mesh.visible = true; // Show car again
+        
+        this.replaySystem.load(data);
+    }
+
+    // Handle blue play button behavior in render= mode
+    handleRenderPlayButton(url) {
+        if (!this.replayLoaded) {
+            // First time: load and start replay
+            this.loadReplayFromURL(url);
+        } else if (this.replaySystem) {
+            // Already loaded: just resume from current frame
+            this.replaySystem.isPlaying = true;
+        }
+    }
+
+    async postHighScore(replayData) {
         try {
             let username = "Guest";
             let userid = "guest";
@@ -278,26 +379,23 @@ export class Game {
                 }
             }
 
-            let replayUrl = null;
-            if (window.websim && window.websim.upload) {
-                try {
-                    const file = new File([blob], `grapple_replay_${Date.now()}.webm`, { type: 'video/webm' });
-                    replayUrl = await window.websim.upload(file);
-                } catch(e) {
-                    console.error("Replay upload failed:", e);
-                }
-            }
+            // Upload replay JSON
+            const jsonString = JSON.stringify(replayData);
+            const blob = new Blob([jsonString], { type: 'application/json' });
+            const file = new File([blob], "replay.json", { type: "application/json" });
+            
+            const replayUrl = await websim.upload(file);
 
             const message = {
                 userid: userid,
                 username: username,
                 score: [Math.floor(this.distanceTraveled), this.car.grappleCount],
-                replay: replayUrl || ""
+                replay: replayUrl
             };
 
             if (window.parent) {
                 window.parent.postMessage(message, '*');
-                console.log("High Score Posted:", message);
+                console.log("High Score Posted with Replay URL", message);
             }
 
         } catch (e) {
@@ -312,6 +410,7 @@ export class Game {
     }
 
     loop() {
+        this.loopStarted = true;
         requestAnimationFrame(() => this.loop());
 
         const dt = Math.min(this.clock.getDelta(), 0.1); 
@@ -325,9 +424,19 @@ export class Game {
             }
         }
 
+        // Run Environment Update FIRST so ReplaySystem can override positions if needed
+        if (this.spaceEnvironment) {
+            // In replay mode, we want environment to update normally (stars, background asteroids),
+            // but the interceptor will be strictly controlled by the replay system.
+            this.spaceEnvironment.update(dt, this.camera.position);
+        }
+
         if (this.isRunning) {
             // Update Logic
             this.car.update(dt, this.inputManager, this.trackManager);
+
+            // Record Frame (with dt and interceptor)
+            this.recorder.recordFrame(this.car, this.activeInterceptor, dt);
 
             // Check Track generation
             const distToHead = this.car.position.distanceTo(this.trackManager.currentPos);
@@ -346,19 +455,20 @@ export class Game {
             this.grappleScoreEl.innerText = `GRAPPLES: ${this.car.grappleCount}`;
 
             // Camera Follow
-            // removed inline camera follow logic
             this.cameraManager.updateFollow(this.car.position, dt);
 
             // SFX Logic
             if(this.car.grappleState === 'FIRING') {
                 this.audioManager.playGrapple();
             }
-        } else if (this.isCrashing) {
+        } 
+        else if (this.isCrashing) {
             this.updateCrash(dt);
+            this.recorder.recordFrame(this.car, this.activeInterceptor, dt);
         }
-
-        if (this.spaceEnvironment) {
-            this.spaceEnvironment.update(dt, this.camera.position);
+        else if (this.isReplaying) {
+            // Replay Mode
+            this.replaySystem.update(dt);
         }
 
         this.composer.render();

@@ -25,6 +25,7 @@ body {
     height: 100%;
     z-index: 2;
     pointer-events: none;
+    display: none;
 }
 
 #score-display {
@@ -75,11 +76,50 @@ body {
     width: 100%;
     height: 100%;
     background: #050505;
-    display: flex;
+    display: none;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     z-index: 20;
+}
+
+#render-start-screen {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: #050505;
+    display: none;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    z-index: 20;
+}
+
+#play-render-btn {
+    background: #0088ff;
+    color: white;
+    border: none;
+    width: min(120px, 25vmin);
+    height: min(120px, 25vmin);
+    border-radius: 50%;
+    font-size: min(60px, 12vmin);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 0;
+    padding-left: 0.15em; /* Optical center for triangle */
+    box-sizing: border-box;
+    box-shadow: 0 0 40px #0088ff;
+    transition: transform 0.2s, box-shadow 0.2s;
+    cursor: pointer;
+}
+
+#play-render-btn:hover {
+    background: #33aaff;
+    box-shadow: 0 0 60px #33aaff;
+    transform: scale(1.1);
 }
 
 #start-screen h1 {
@@ -133,21 +173,13 @@ h1 {
     margin-bottom: 20px;
 }
 
-#replay-container {
-    width: auto;
-    height: 55vh;
-    aspect-ratio: 9/16;
-    background: #000;
-    border: 2px solid #333;
+#replay-hint {
+    color: #00ffff;
+    font-size: 14px;
+    letter-spacing: 4px;
     margin-bottom: 20px;
-    box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
-    overflow: hidden;
-}
-
-#replay-video {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+    animation: pulse 2s infinite;
+    text-transform: uppercase;
 }
 
 button {
