@@ -151,7 +151,7 @@ body {
     align-items: center;
     z-index: 10;
     pointer-events: auto;
-    transform: translateY(-10vh); /* Shift overlay up to free more view */
+    transform: translateY(-22vh); /* Shift overlay further up to clear more view */
 }
 
 .hidden {
