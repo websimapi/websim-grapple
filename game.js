@@ -61,14 +61,9 @@ export class Game {
         this.isCrashing = false;
         this.distanceTraveled = 0;
         this.explosions = [];
-        this.lastReplayData = null; // Store last replay for download
 
         // Bindings
         document.getElementById('restart-btn').addEventListener('click', () => this.reset());
-        const downloadBtn = document.getElementById('download-replay-btn');
-        if (downloadBtn) {
-            downloadBtn.addEventListener('click', () => this.downloadReplay());
-        }
 
         // Audio
         // removed setupAudio() and local sound variables
@@ -305,8 +300,7 @@ export class Game {
 
         // Stop recording
         const replayData = this.recorder.stop(this.trackManager);
-        this.lastReplayData = replayData;
-
+        
         // Send High Score (Async upload)
         this.postHighScore(replayData);
 
@@ -321,9 +315,6 @@ export class Game {
             const response = await fetch(url);
             if (!response.ok) throw new Error("Network response was not ok");
             const data = await response.json();
-
-            // Store for download in render/replay mode as well
-            this.lastReplayData = data;
 
             // Force reset to clear any current game state and setup scene
             this.reset();
@@ -410,23 +401,6 @@ export class Game {
         } catch (e) {
             console.error("Error posting high score:", e);
         }
-    }
-
-    downloadReplay() {
-        if (!this.lastReplayData) return;
-
-        const jsonString = JSON.stringify(this.lastReplayData, null, 2);
-        const blob = new Blob([jsonString], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'grapple_replay.json';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-
-        URL.revokeObjectURL(url);
     }
 
     onWindowResize() {

@@ -67,15 +67,7 @@ export class ActionRecorder {
             track: this.trackData,
             frames: this.frames,
             explosionFrame: this.explosionFrame,
-            interceptorData: this.interceptorData,
-            // Metadata to help external renderers know this is a mobile clip
-            meta: {
-                version: 1,
-                profile: 'mobile-portrait',
-                width: 720,
-                height: 1280,
-                fps: 30
-            }
+            interceptorData: this.interceptorData
         };
     }
 }
